@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "scheme": "longtail-scanner",
+    "userInterfaceStyle": "dark",
+    "orientation": "default",
+    "name": "Scan Before You Buy",
+    "slug": "scan-before-you-buy",
+    "android": {
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
+      "package": "com.longtailscanner.app",
+      "versionCode": 1
+    },
+    "plugins": [
+      [
+        "expo-dev-client",
+        {
+          "showMenuAtLaunch": false,
+          "skipOnboarding": true
+        }
+      ],
+      "expo-router",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Scan Before You Buy to scan token QR codes.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
+      ]
+    ],
+    "platforms": ["android", "ios"],
+    "version": "1.0.0"
+  }
+}
