@@ -55,6 +55,12 @@ npm run android
 
 The URL is the origin or base path only, without `/api/v1`. Restart Metro after changing it and rebuild the native app after native dependency or permission changes. `npm run android` builds a development client: Expo Go cannot run Mobile Wallet Adapter. A standalone release APK does not require Metro; release steps are below. No Anchor program deployment is required.
 
+## Deploy the backend on Render
+
+[Deploy to Render](https://render.com/deploy?repo=https://github.com/altynbks/scan-before-you-buy) and connect your GitHub account if prompted. The included [Blueprint](render.yaml) builds the Go backend from its Dockerfile on the free plan. Enter the Pro CoinGecko key from your local `backend/.env` in Render's `COINGECKO_API_KEY` prompt. Do not put it in GitHub or Expo.
+
+After the deploy, open `https://<your-service>.onrender.com/health` and check that it returns `{"status":"ok"}`. Set `EXPO_PUBLIC_API_BASE_URL` to the service's HTTPS origin before building the APK. Render's free service sleeps when idle, so the first scan after inactivity can be slow.
+
 ## How Coingecko API is used
 
 The Go proxy requests the following **exact GET paths**, under the default base `https://pro-api.coingecko.com/api/v3`:
