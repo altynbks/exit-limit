@@ -2,7 +2,7 @@ import { isAddress } from '@solana/kit'
 
 export const quickMints = {
   SOL: 'So11111111111111111111111111111111111111112',
-  BONK: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6a9aV6stbEHbonk',
+  BONK: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
   JUP: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
 }
 

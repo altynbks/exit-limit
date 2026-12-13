@@ -2,6 +2,7 @@ const form = document.querySelector('#scan-form');
 const input = document.querySelector('#mint');
 const status = document.querySelector('#status');
 const result = document.querySelector('#result');
+const emptyReport = document.querySelector('#empty-report');
 const buttons = document.querySelectorAll('button');
 const riskLabels = { LOW_RISK: 'Low risk', MEDIUM_RISK: 'Medium risk', HIGH_RISK: 'High risk' };
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
@@ -28,7 +29,7 @@ function showResult(data) {
   setText('token-name', [token.name, token.symbol ? `(${token.symbol})` : ''].filter(Boolean).join(' ') || 'Token');
   setText('token-mint', token.mint);
   setText('score', `${riskLabels[data.risk_level]} · ${data.risk_score}/100`);
-  document.getElementById('score').dataset.risk = data.risk_level;
+  document.getElementById('risk-meter').value = data.risk_score;
   setText('price', money(data.price_usd, true));
   setText('liquidity', money(data.liquidity_usd));
   setText('volume', money(data.volume_24h_usd));
@@ -41,6 +42,7 @@ function showResult(data) {
     return item;
   }));
   result.hidden = false;
+  emptyReport.hidden = true;
 }
 
 for (const button of document.querySelectorAll('[data-mint]')) {
@@ -55,6 +57,7 @@ form.addEventListener('submit', async (event) => {
   if (input.readOnly) return;
   const mint = input.value.trim();
   result.hidden = true;
+  emptyReport.hidden = false;
   status.classList.remove('error');
   if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
     status.textContent = 'Enter a valid Solana mint address.';
@@ -79,7 +82,7 @@ form.addEventListener('submit', async (event) => {
       throw new Error('The scan service returned an incomplete result. Try again.');
     }
     showResult(data);
-    status.textContent = 'Scan complete.';
+    status.textContent = `Report ready for ${data.token.symbol || data.token.name || 'this mint'}`;
   } catch (error) {
     status.classList.add('error');
     status.textContent = controller.signal.aborted
