@@ -1,6 +1,27 @@
-# Scan Before You Buy
+# Exit Limit
 
-A native Android app for Solana Seeker that helps people inspect a token before trading. Scan a QR code or paste a Solana mint to see its price, top-pool liquidity and age, and an explainable risk assessment. Recent scans are stored on-device for a one-tap liquidity re-check. Higher scores mean fewer observed risk signals, **not proof that a token is safe**.
+Exit Limit is a native Expo Android app for Solana holders who want to know what their long-tail SPL positions can sell for. Connect your wallet, choose a position, compare selling 25% and 100% for USDC, and review a fresh quote before signing.
+
+## What was built after 1 December 2026
+
+**Exit Limit** adds wallet positions, a CoinGecko reserve sampler, position-sized Jupiter sell quotes, an Android exit alert and a reviewed sell transaction. The original **Scan Before You Buy** QR scanner and devnet test are available in the Scanner tab. The repository began on 9 December from an Expo Kit Anchor scaffold.
+
+## Try Exit Limit
+
+1. Connect a mainnet MWA wallet on Android. Choose a standard SPL position held in its associated token account, such as BONK. The demo backend tracks only mints in `WATCH_MINTS`.
+2. Compare the 25% and full-position quotes. The app compares expected proceeds with the CoinGecko market estimate using the token amount and price. For tracked positions with a current sample, it also uses CoinGecko's USDC/USD price. Outside that coverage it uses 1 USDC ≈ $1. The percentage includes differences between the two price sources and any fees already included in the quote.
+3. Pick an exit limit of 1%, 3% or 5%. A push-enabled deployment checks the registered full position when the same CoinGecko pool set shows a reserve drop of 20% or more in two consecutive samples. Push opens the position and refreshes the quotes. A watch lasts 48 hours and uses the amount at registration. Update or stop it if the position changes.
+4. On the Android device, select **Review 25% sale** or **Review full sale**. Review the fresh estimate, the minimum output and the network fee. Select **Sign sale in wallet** only when ready to spend real mainnet funds. The app shows the transaction status and links to Solana Explorer.
+
+For the APK judge check, use a wallet that holds one of the supported SPL tokens plus SOL for fees. A separate Fake Wallet devnet walkthrough appears below. It signs a self-transfer with a scan memo and can be run with test funds.
+
+## Exit monitoring setup
+
+In `backend/.env`, set `WATCH_MINTS` to a space-separated list of up to five Solana mints and `WATCH_FILE` to a writable file path on a persistent volume. The backend samples every five minutes while running. History starts with the first sample, expires after 24 hours, and needs at least three observations before it can detect a drop. The rolling comparison looks back up to one hour. A changed pool set or a stale sample pauses the trigger. The free Render blueprint monitors BONK while the process is awake and keeps samples in memory. Continuous monitoring requires an always-running service and a mounted persistent volume.
+
+For Android push, link the Expo project, configure FCM v1 for `com.longtailscanner.app`, and supply the Firebase client configuration as `mobile/google-services.json` for local builds or the `GOOGLE_SERVICES_JSON` EAS file variable. The Go service needs `EXPO_PUSH_ACCESS_TOKEN` for authenticated requests to Expo. Push registration sends the mint, raw position amount, decimals, alert threshold and push token. The wallet address stays in the Android app. See the [Expo push setup](https://docs.expo.dev/push-notifications/push-notifications-setup/).
+
+**Demo outline (2:40).** Connect the wallet and choose a funded position (0:00–0:35). Open an exit alert and show the comparable CoinGecko reserve readings (0:35–1:20). Compare the two exit quotes (1:20–2:00). Review and sign a small sale in the wallet, then show its confirmation and updated position (2:00–2:40). When showing a historical event, identify it as recorded and show the original observation times.
 
 ## Architecture
 
@@ -18,7 +39,9 @@ Native Expo app  -- HTTPS -->  GET /api/v1/scan/{mint}
      +-- Jupiter quote and swap API (mainnet only)
 ```
 
-The scanner calls the proxy, not CoinGecko. The proxy scores the first-ranked pool and returns `null` for unknown market values. Cached results may be up to 30 seconds old. No wallet is needed to scan. The devnet wallet action is a test transaction, **not a purchase**.
+The scanner calls the proxy, which scores the first-ranked pool and returns `null` for unknown market values. Cached results may be up to 30 seconds old. No wallet is needed to scan. The devnet wallet action signs a self-transfer and memo.
+
+Exit Limit reads the connected wallet's associated token accounts from Solana and requests sell quotes from Jupiter. The Go service samples pool reserves independently of the phone. When the reserve and quote checks pass, the push service sends the mint back to Android so the notification opens the relevant position.
 
 ## Requirements
 
@@ -77,6 +100,8 @@ The Go proxy requests the following **exact GET paths**, under the default base 
 The backend sends `COINGECKO_API_KEY` only in the `x-cg-pro-api-key` header to its configured CoinGecko base. It does not forward credentials across redirects. The app receives only the proxy response; **no CoinGecko API key is included in mobile configuration or source**. In production, restrict `CG_BASE_URL` and backend configuration to trusted operators and use HTTPS: the proxy sends its key to the configured host. Access and rate limits depend on your CoinGecko plan.
 
 **Attribution: Market & onchain data provided by CoinGecko.** This notice is also visible in the scanner footer. Risk scores are calculated by this project using observed signals, not certified by CoinGecko or a guarantee of safety.
+
+Exit Limit uses the same CoinGecko token and top-pools endpoints. The server stores time-stamped observations for up to three pools per mint, checks for a sustained drop on the same pool addresses, and uses the reserve signal to decide when to quote registered positions. The CoinGecko token and USDC prices determine the reference value used by the alert.
 
 ## How Solana Mobile is used
 
@@ -139,7 +164,7 @@ The generated APK is `mobile/android/app/build/outputs/apk/release/app-release.a
 # ANDROID_KEYSTORE_PATH, ANDROID_KEY_ALIAS, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_PASSWORD
 # Continue from mobile/ after the Gradle build above.
 APK=android/app/build/outputs/apk/release/app-release.apk
-SIGNED=android/app/build/outputs/apk/release/scan-before-you-buy-release.apk
+SIGNED=android/app/build/outputs/apk/release/exit-limit-release.apk
 "$ANDROID_HOME/build-tools/<build-tools-version>/apksigner" sign \
   --ks "$ANDROID_KEYSTORE_PATH" --ks-key-alias "$ANDROID_KEY_ALIAS" \
   --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
@@ -151,13 +176,7 @@ Inspect the printed certificate and SHA-256 fingerprint: it must be your intende
 
 ## Screenshots and APK
 
-Replace these placeholders with captured screenshots and the actual GitHub Release URL before submitting:
-
-| Scanner                  | Scan result              | Wallet test transaction  |
-| ------------------------ | ------------------------ | ------------------------ |
-| Screenshot placeholder 1 | Screenshot placeholder 2 | Screenshot placeholder 3 |
-
-**APK download:** [Add GitHub Releases APK link](https://github.com/OWNER/REPO/releases)
+Submission assets pending device verification. Publish the installable APK in GitHub Releases and link it here. Capture two to four screenshots or GIFs and link to the public demo video.
 
 ## Tests
 

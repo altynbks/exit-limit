@@ -1,18 +1,31 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import * as Notifications from 'expo-notifications'
+import { isAddress } from '@solana/kit'
 import { useEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Attribution, feedback } from '../components/terminal'
 import { History } from '../features/scan/history'
+import { Positions } from '../features/positions/screen'
 import { Entry, fetchScan, isEntry, mintFrom, recent, Scan } from '../features/scan/model'
 import { Scanner } from '../features/scan/scanner'
 import { s } from '../features/scan/theme'
 
 const historyKey = 'scan-before-you-buy:recent:v1'
-const tabs = ['Scanner', 'Recent scans'] as const
+const tabs = ['Positions', 'Scanner', 'Recent scans'] as const
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: false,
+    shouldSetBadge: false,
+  }),
+})
 
 export default function App() {
-  const [tab, setTab] = useState<(typeof tabs)[number]>('Scanner')
+  const [tab, setTab] = useState<(typeof tabs)[number]>('Positions')
+  const [alert, setAlert] = useState<{ mint: string; id: string }>()
   const [mint, setMint] = useState('')
   const [entries, setEntries] = useState<Entry[]>([])
   const [ready, setReady] = useState(false)
@@ -21,6 +34,18 @@ export default function App() {
   const [error, setError] = useState('')
   const [result, setResult] = useState<{ scan: Scan; previous?: Entry }>()
   const running = useRef(false)
+  const seenNotification = useRef('')
+  const lastNotification = Notifications.useLastNotificationResponse()
+  useEffect(() => {
+    const mint = lastNotification?.notification.request.content.data?.mint
+    const id = lastNotification?.notification.request.identifier
+    if (id && id !== seenNotification.current && typeof mint === 'string' && isAddress(mint)) {
+      seenNotification.current = id
+      setAlert({ mint, id })
+      setTab('Positions')
+      Notifications.clearLastNotificationResponse()
+    }
+  }, [lastNotification])
   useEffect(() => {
     AsyncStorage.getItem(historyKey)
       .then((raw) => {
@@ -70,7 +95,9 @@ export default function App() {
 
   return (
     <SafeAreaView edges={['top', 'right', 'bottom', 'left']} style={s.screen}>
-      {tab === 'Scanner' ? (
+      {tab === 'Positions' ? (
+        <Positions key={alert?.id} alertMint={alert?.mint} />
+      ) : tab === 'Scanner' ? (
         <Scanner {...{ mint, setMint, run, error, result, loading, storageNote }} disabled={!ready || loading} />
       ) : (
         <ScrollView style={s.fill} keyboardShouldPersistTaps="handled" contentContainerStyle={[s.wrap, s.page]}>

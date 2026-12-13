@@ -10,8 +10,8 @@ import { StatusBar } from 'expo-status-bar'
 import { NetworkProvider } from '../features/network/network-provider'
 import { c } from '../features/scan/theme'
 
-const networks = [createSolanaDevnet(), createSolanaMainnet({ url: 'https://api.mainnet-beta.solana.com' })]
-const identity = { name: 'Scan Before You Buy' }
+const networks = [createSolanaMainnet({ url: 'https://api.mainnet-beta.solana.com' }), createSolanaDevnet()]
+const identity = { name: 'Exit Limit' }
 const queryClient = new QueryClient()
 // Keep the scaffold's persisted devnet authorization. Never reuse its token for mainnet.
 let mainnetSession: WalletAuthorization | undefined

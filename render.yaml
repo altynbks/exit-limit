@@ -7,5 +7,7 @@ services:
     dockerContext: ./backend
     healthCheckPath: /health
     envVars:
+      - key: WATCH_MINTS
+        value: DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263
       - key: COINGECKO_API_KEY
         sync: false

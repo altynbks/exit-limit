@@ -22,6 +22,7 @@ export const amounts = [1_000_000, 5_000_000, 10_000_000] as const
 export type Amount = (typeof amounts)[number]
 export const sol = (amount: Amount) => `${amount / 1e9} SOL`
 export const WSOL = 'So11111111111111111111111111111111111111112'
+export const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 const JUPITER = 'https://api.jup.ag/swap/v1'
 const jupiterProgram = address('JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4')
 const system = address('11111111111111111111111111111111')
@@ -78,10 +79,14 @@ type Quote = {
 export type Offer = { quote: Quote; expires: number; decimals: number }
 
 export function checkQuote(q: Quote, mint: Address, amount: Amount) {
+  return checkRoute(q, WSOL, mint, String(amount))
+}
+
+function checkRoute(q: Quote, input: string, output: string, amount: string) {
   if (
-    q?.inputMint !== WSOL ||
-    q.outputMint !== mint ||
-    q.inAmount !== String(amount) ||
+    q?.inputMint !== input ||
+    q.outputMint !== output ||
+    q.inAmount !== amount ||
     q.swapMode !== 'ExactIn' ||
     q.slippageBps !== 50 ||
     !Array.isArray(q.routePlan) ||
@@ -126,8 +131,25 @@ export async function getQuote(mint: Address, amount: Amount) {
 }
 
 export async function buildSwap(offer: Offer, payer: Address, mint: Address, amount: Amount) {
+  return buildRoute(offer, payer, WSOL, mint, String(amount))
+}
+
+export async function getExitQuote(mint: Address, amount: bigint): Promise<Offer> {
+  if (amount <= 0n || mint === USDC) throw new Error('Choose a nonzero token position.')
+  const expires = Date.now() + 30000
+  const quote = await request(
+    `quote?inputMint=${mint}&outputMint=${USDC}&amount=${amount}&slippageBps=50&swapMode=ExactIn`,
+  )
+  return { quote: checkRoute(quote, mint, USDC, String(amount)), expires, decimals: 6 }
+}
+
+export function buildExit(offer: Offer, payer: Address, mint: Address, amount: bigint) {
+  return buildRoute(offer, payer, mint, USDC, String(amount))
+}
+
+async function buildRoute(offer: Offer, payer: Address, input: string, output: string, amount: string) {
   if (Date.now() >= offer.expires) throw new Error('Quote expired. Request a new quote.')
-  const quote = checkQuote(offer.quote, mint, amount)
+  const quote = checkRoute(offer.quote, input, output, amount)
   const body = await request('swap', {
     quoteResponse: quote,
     userPublicKey: payer,

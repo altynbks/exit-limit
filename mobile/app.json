@@ -3,7 +3,7 @@
     "scheme": "longtail-scanner",
     "userInterfaceStyle": "dark",
     "orientation": "default",
-    "name": "Scan Before You Buy",
+    "name": "Exit Limit",
     "slug": "scan-before-you-buy",
     "android": {
       "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
@@ -19,10 +19,11 @@
         }
       ],
       "expo-router",
+      "expo-notifications",
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow Scan Before You Buy to scan token QR codes.",
+          "cameraPermission": "Allow Exit Limit to scan token QR codes.",
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true
         }

@@ -49,13 +49,14 @@ const tradeCount = (value: unknown) => typeof value === 'number' && Number.isSaf
 export const plainText = (text: string) =>
   text.replace(/[\p{Extended_Pictographic}\p{Emoji_Presentation}\u200D\u20E3\uFE0F\u{E0020}-\u{E007F}]/gu, '').trim()
 
+export const apiBase =
+  process.env.EXPO_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, '') || 'https://scan-before-you-buy-api.onrender.com'
+
 export async function fetchScan(mint: string): Promise<Scan> {
-  const base =
-    process.env.EXPO_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, '') || 'https://scan-before-you-buy-api.onrender.com'
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 15_000)
   try {
-    const response = await fetch(`${base}/api/v1/scan/${mint}`, { signal: controller.signal })
+    const response = await fetch(`${apiBase}/api/v1/scan/${mint}`, { signal: controller.signal })
     if (response.status === 404) throw new Error('Token not found. Check the mint and try again.')
     if (!response.ok) throw new Error('Scan service unavailable. Try again shortly.')
     const data = await response.json().catch(() => null)

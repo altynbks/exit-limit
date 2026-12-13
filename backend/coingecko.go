@@ -42,6 +42,17 @@ type tokenData struct {
 	Volume volume `json:"volume_usd"`
 }
 
+func (g gecko) tokenMarket(ctx context.Context, mint string) (tokenData, error) {
+	var market envelope[*resource[tokenData]]
+	if err := g.get(ctx, "tokens/"+mint, &market); err != nil {
+		return tokenData{}, err
+	}
+	if market.Data == nil {
+		return tokenData{}, errUpstream
+	}
+	return market.Data.Attributes, nil
+}
+
 type tokenInfo struct {
 	metadata
 	MintAuthority   string `json:"mint_authority"`
@@ -57,6 +68,7 @@ type pool struct {
 	Address   string
 	Liquidity number `json:"reserve_in_usd"`
 	CreatedAt string `json:"pool_created_at"`
+	Price     number `json:"token_price_usd"`
 }
 
 type trade struct {

@@ -14,7 +14,15 @@ import {
   signature,
 } from '@solana/kit'
 import { confirmation, execute } from '../src/features/wallet/execute.ts'
-import { buildSwap, checkQuote, devnetTest, tokenUnits, WSOL } from '../src/features/wallet/transactions.ts'
+import {
+  buildSwap,
+  checkQuote,
+  devnetTest,
+  getExitQuote,
+  tokenUnits,
+  USDC,
+  WSOL,
+} from '../src/features/wallet/transactions.ts'
 
 const payer = address(WSOL),
   mint = address('JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN')
@@ -30,6 +38,21 @@ const quote = {
   slippageBps: 50,
   routePlan: [{}],
 }
+
+test('exit quotes preserve raw SPL amounts and reject a different quote direction', async (t) => {
+  const raw = 9_007_199_254_740_999n
+  let returnedMint = USDC
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const params = new URL(url).searchParams
+    assert.equal(params.get('inputMint'), mint)
+    assert.equal(params.get('outputMint'), USDC)
+    assert.equal(params.get('amount'), String(raw))
+    return Response.json({ ...quote, inputMint: mint, outputMint: returnedMint, inAmount: String(raw) })
+  })
+  assert.equal((await getExitQuote(mint, raw)).quote.outAmount, '1000')
+  returnedMint = WSOL
+  await assert.rejects(getExitQuote(mint, raw), /matching/)
+})
 
 test('devnet wire message contains only a self-transfer and the scanned verdict', () => {
   const tx = devnetTest(payer, amount, mint, 72, lifetime)
@@ -125,7 +148,7 @@ test('Jupiter build uses the reviewed quote and only accepts a swap for the conn
   const offer = { quote, expires: Date.now() + 30000, decimals: 6 }
   let requestBody: Record<string, unknown> = {}
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-    assert.equal(url, 'https://lite-api.jup.ag/swap/v1/swap')
+    assert.equal(url, 'https://api.jup.ag/swap/v1/swap')
     assert.equal(init.method, 'POST')
     requestBody = JSON.parse(String(init.body))
     return Response.json({ swapTransaction: getBase64EncodedWireTransaction(tx) })

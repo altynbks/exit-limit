@@ -1,6 +1,8 @@
-# Scan Before You Buy
+# Exit Limit for Android
 
-A native Expo app for Solana Seeker. Scan a token QR code, paste a mint address, or try SOL, BONK, or JUP. Recent scans are saved only on the device. A re-check requests the same mint again and compares against the last snapshot if the pool is unchanged.
+The Positions tab connects a mainnet Mobile Wallet Adapter wallet, reads supported SPL holdings, compares selling 25% and 100% for USDC, and reviews a fresh swap before requesting a signature. The Scanner tab still supports token QR codes and the devnet signing walkthrough below.
+
+For the mainnet walkthrough, use a dedicated wallet with a supported SPL position and SOL for fees. After reviewing a small sale, sign in the wallet and check the transaction and refreshed balance. The independent devnet walkthrough below exercises MWA using test funds.
 
 ## Run on Android
 

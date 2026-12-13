@@ -38,7 +38,21 @@ func main() {
 		// Never forward a credential to a redirect target.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
-	server := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: routes(cg.scan),
+	mux := http.NewServeMux()
+	watch, err := openWatch(strings.Fields(os.Getenv("WATCH_MINTS")), os.Getenv("WATCH_FILE"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	alerts, err := openAlerts(watch, os.Getenv("EXPO_PUSH_ACCESS_TOKEN"), os.Getenv("JUPITER_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	watch.pushEnabled = alerts.expo != ""
+	mux.HandleFunc("GET /api/v1/liquidity/{mint}", watch.serve)
+	mux.HandleFunc("POST /api/v1/liquidity-alert", alerts.serve)
+	mux.Handle("/", routes(cg.scan))
+	go watch.run(cg, alerts.check)
+	server := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: mux,
 		ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 60 * time.Second}
 	log.Fatal(server.ListenAndServe())
 }
