@@ -3,61 +3,50 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f4ef">
-  <meta name="description" content="Check a Solana token’s price, liquidity and risk signals before you trade.">
-  <title>Scan Before You Buy</title>
+  <meta name="theme-color" content="#111610">
+  <meta name="description" content="Exit Limit checks Solana pool reserves and tells you what your tokens could sell for.">
+  <title>Exit Limit — Solana position monitor</title>
   <link rel="stylesheet" href="/scanner.css">
   <script src="/scanner.js" defer></script>
 </head>
 <body>
   <header class="masthead">
-    <span class="wordmark">Scan Before You Buy</span>
-    <span class="network">Solana mainnet</span>
+    <a class="wordmark" href="/" aria-label="Exit Limit home"><span class="mark" aria-hidden="true">E</span> EXIT LIMIT</a>
+    <nav aria-label="Main navigation"><a class="nav-link" href="#monitor">Live monitor</a><a class="nav-cta" href="#how-it-works">How it works</a></nav>
   </header>
-  <main class="workspace">
-    <section class="lookup" aria-labelledby="lookup-title">
-      <h1 id="lookup-title">Check a token</h1>
-      <form id="scan-form">
-        <label for="mint">Mint address</label>
-        <div class="entry">
-          <input id="mint" name="mint" type="text" placeholder="Paste a Solana mint address" autocomplete="off" autocapitalize="none" spellcheck="false" required>
-          <button type="submit">Scan token</button>
-        </div>
-      </form>
-      <div class="examples" aria-label="Example tokens">
-        <span>Examples</span>
-        <button type="button" data-mint="So11111111111111111111111111111111111111112">SOL</button>
-        <button type="button" data-mint="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">BONK</button>
-        <button type="button" data-mint="JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN">JUP</button>
+  <main>
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="live-dot"></span> SOLANA · POSITION MONITOR</p>
+        <h1 id="hero-title">Know your exit<br>before you need it.</h1>
+        <p class="intro">A thinner pool can turn a small position into a hard exit. Exit Limit tracks liquidity and checks what your own tokens could sell for.</p>
+        <a class="hero-link" href="#monitor">See the live reserve monitor <span aria-hidden="true">↓</span></a>
+        <p class="hero-note">Native Android app · Mobile Wallet Adapter · Your keys stay in your wallet</p>
       </div>
-      <p id="status" role="status"></p>
+      <section class="monitor" id="monitor" aria-labelledby="monitor-title">
+        <div class="monitor-top">
+          <div><p class="eyebrow">COINGECKO ONCHAIN DATA</p><h2 id="monitor-title">BONK · Solana</h2></div>
+          <span id="status-badge" class="status-badge"><span class="live-dot"></span> Connecting</span>
+        </div>
+        <div class="liquidity-total"><span>Tracked pool reserves</span><strong id="total-reserve">Loading…</strong></div>
+        <div id="pool-list" class="pool-list" aria-live="polite"><p class="loading-copy">Fetching current pool reserves…</p></div>
+        <div class="signal" id="signal">
+          <span class="signal-icon" aria-hidden="true">↗</span>
+          <p id="signal-copy">Checking comparable reserve snapshots. A single reading does not indicate a trend.</p>
+        </div>
+        <div class="monitor-foot"><span>Updated <time id="updated-at">—</time></span><button id="refresh" type="button">Refresh <span aria-hidden="true">↻</span></button></div>
+      </section>
     </section>
-    <section class="report" aria-labelledby="report-title">
-      <header class="report-header">
-        <h2 id="report-title">Token report</h2>
-      </header>
-      <p id="empty-report" class="empty-report">Scan a mint to see its market data and risk signals.</p>
-      <div id="result" hidden>
-        <div class="summary">
-          <h3 id="token-name"></h3>
-          <p id="token-mint" class="mint"></p>
-        </div>
-        <dl class="metrics">
-          <div><dt>Price</dt><dd id="price"></dd></div>
-          <div><dt>Pool liquidity</dt><dd id="liquidity"></dd></div>
-          <div><dt>24h volume</dt><dd id="volume"></dd></div>
-          <div><dt>Pool age</dt><dd id="age"></dd></div>
-        </dl>
-        <div class="risk-heading">
-          <h3>Risk signals</h3>
-          <p id="score" class="score"></p>
-        </div>
-        <meter id="risk-meter" min="0" max="100" value="0" aria-label="Token score"></meter>
-        <ul id="warnings"></ul>
-        <p class="note">Higher scores mean fewer observed risk signals. They do not guarantee safety.</p>
+    <section class="how" id="how-it-works" aria-labelledby="how-title">
+      <div class="section-heading"><p class="eyebrow">A POSITION, NOT A PRICE ALERT</p><h2 id="how-title">See the cost of your exit.</h2></div>
+      <div class="steps">
+        <article><span class="step-index">01</span><h3>Connect your Solana wallet</h3><p>The Android app reads your token balance with Mobile Wallet Adapter. Your private keys remain in the wallet.</p></article>
+        <article><span class="step-index">02</span><h3>Compare two exit sizes</h3><p>See fresh Jupiter quotes for a quarter of your position and for the full balance, paid out in USDC.</p></article>
+        <article><span class="step-index">03</span><h3>Review before you sign</h3><p>CoinGecko reserve changes trigger a new quote check. You decide whether to sign in your wallet.</p></article>
       </div>
+      <p class="caveat">Reserve movement is an observation, not a prediction. Swap quotes change with market conditions and are not guaranteed.</p>
     </section>
   </main>
-  <footer>Market and onchain data by <a href="https://www.coingecko.com/">CoinGecko</a></footer>
+  <footer><span class="wordmark"><span class="mark" aria-hidden="true">E</span> EXIT LIMIT</span><span>Market and onchain data by <a href="https://www.coingecko.com/">CoinGecko</a></span><a class="api-link" href="/health">API status</a></footer>
 </body>
 </html>

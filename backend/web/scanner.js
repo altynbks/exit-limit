@@ -1,100 +1,59 @@
-const form = document.querySelector('#scan-form');
-const input = document.querySelector('#mint');
-const status = document.querySelector('#status');
-const result = document.querySelector('#result');
-const emptyReport = document.querySelector('#empty-report');
-const buttons = document.querySelectorAll('button');
-const riskLabels = { LOW_RISK: 'Low risk', MEDIUM_RISK: 'Medium risk', HIGH_RISK: 'High risk' };
-const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-const smallPrice = new Intl.NumberFormat('en-US', {
-  style: 'currency', currency: 'USD', maximumSignificantDigits: 4,
-});
-
-function money(value, asPrice = false) {
-  if (!Number.isFinite(value)) return 'Unavailable';
-  return (asPrice && value > 0 && value < 1 ? smallPrice : dollars).format(value);
-}
-
-function poolAge(seconds) {
-  if (!Number.isFinite(seconds)) return 'Unavailable';
-  if (seconds >= 86400) return `${Math.floor(seconds / 86400)} d`;
-  if (seconds >= 3600) return `${Math.floor(seconds / 3600)} h`;
-  if (seconds >= 60) return `${Math.floor(seconds / 60)} min`;
-  return 'Under 1 min';
-}
-
-function showResult(data) {
-  const { token } = data;
-  const setText = (id, text) => { document.getElementById(id).textContent = text; };
-  const name = token.name || token.symbol || 'Token';
-  const showSymbol = token.symbol && name.toLowerCase() !== token.symbol.toLowerCase();
-  setText('token-name', showSymbol ? `${name} (${token.symbol})` : name);
-  setText('token-mint', token.mint);
-  setText('score', `${riskLabels[data.risk_level]} · ${data.risk_score}/100`);
-  document.getElementById('risk-meter').value = data.risk_score;
-  setText('price', money(data.price_usd, true));
-  setText('liquidity', money(data.liquidity_usd));
-  setText('volume', money(data.volume_24h_usd));
-  setText('age', poolAge(data.pool_age_seconds));
-
-  const warnings = data.warning_flags.length ? data.warning_flags : ['No risk signals reported by the scanner.'];
-  document.getElementById('warnings').replaceChildren(...warnings.map((text) => {
-    const item = document.createElement('li');
-    item.textContent = text;
-    return item;
-  }));
-  result.hidden = false;
-  emptyReport.hidden = true;
-}
-
-for (const button of document.querySelectorAll('[data-mint]')) {
-  button.addEventListener('click', () => {
-    input.value = button.dataset.mint;
-    form.requestSubmit();
-  });
-}
-
-form.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  if (input.readOnly) return;
-  const mint = input.value.trim();
-  result.hidden = true;
-  emptyReport.hidden = false;
-  status.classList.remove('error');
-  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
-    status.textContent = 'Enter a valid Solana mint address.';
-    status.classList.add('error');
-    input.focus();
-    return;
+(() => {
+  const mint = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263';
+  const $ = (selector) => document.querySelector(selector);
+  const badge = $('#status-badge');
+  const total = $('#total-reserve');
+  const poolList = $('#pool-list');
+  const signal = $('#signal');
+  const updatedAt = $('#updated-at');
+  const refresh = $('#refresh');
+  const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  const states = {
+    collecting: ['COLLECTING', 'Building a baseline from recent CoinGecko pool snapshots. No liquidity trend is available yet.'],
+    observed: ['OBSERVED', 'Recent reserve readings are available. Current readings do not show the sustained drop used for a deterioration signal.'],
+    deteriorating: ['DETERIORATING', 'CoinGecko reserve readings show a sustained drop of at least 20% against the recent baseline. Recheck the exit quote in the Android app.'],
+    stale: ['STALE DATA', 'The last reserve snapshot is old. Treat this reading as unavailable until CoinGecko data refreshes.'],
+    pool_changed: ['POOL CHANGED', 'The pool set changed, so reserve readings cannot be compared safely. A fresh baseline is needed.']
+  };
+  function shortAddress(address) { return `${address.slice(0, 5)}…${address.slice(-5)}`; }
+  async function load() {
+    refresh.disabled = true;
+    badge.innerHTML = '<span class="live-dot"></span> UPDATING';
+    try {
+      const response = await fetch(`/api/v1/liquidity/${mint}`, { cache: 'no-store' });
+      if (!response.ok) throw new Error(response.status === 404 ? 'No snapshot exists for the monitored token yet.' : `API returned ${response.status}.`);
+      const data = await response.json();
+      const state = states[data.state] ? data.state : 'collecting';
+      badge.dataset.state = state;
+      badge.innerHTML = `<span class="live-dot"></span> ${states[state][0]}`;
+      signal.dataset.state = state;
+      $('#signal-copy').textContent = states[state][1];
+      const pools = data.latest?.pools || [];
+      total.textContent = pools.length ? money.format(pools.reduce((sum, pool) => sum + Number(pool.reserve_usd || 0), 0)) : '—';
+      poolList.replaceChildren();
+      if (pools.length) {
+        pools.forEach((pool, index) => {
+          const row = document.createElement('div'); row.className = 'pool-row';
+          const name = document.createElement('div');
+          const label = document.createElement('div'); label.className = 'pool-name'; label.textContent = `CoinGecko pool ${String(index + 1).padStart(2, '0')}`;
+          const address = document.createElement('div'); address.className = 'pool-address'; address.textContent = shortAddress(pool.address);
+          name.append(label, address);
+          const reserve = document.createElement('span'); reserve.className = 'pool-reserve'; reserve.textContent = money.format(Number(pool.reserve_usd || 0));
+          row.append(name, reserve); poolList.append(row);
+        });
+      } else {
+        const empty = document.createElement('p'); empty.className = 'loading-copy'; empty.textContent = 'Waiting for the first CoinGecko pool snapshot.'; poolList.append(empty);
+      }
+      updatedAt.textContent = data.latest?.observed_at ? new Date(data.latest.observed_at).toLocaleString() : 'no readings yet';
+      updatedAt.dateTime = data.latest?.observed_at || '';
+    } catch (error) {
+      badge.dataset.state = 'stale'; badge.innerHTML = '<span class="live-dot"></span> UNAVAILABLE';
+      total.textContent = '—';
+      poolList.replaceChildren(); const message = document.createElement('p'); message.className = 'loading-copy'; message.textContent = error.message; poolList.append(message);
+      signal.dataset.state = 'stale'; $('#signal-copy').textContent = 'Live reserve data could not be loaded. No exit or liquidity estimate is shown.';
+    } finally { refresh.disabled = false; }
   }
-
-  status.textContent = 'Scanning token…';
-  for (const button of buttons) button.disabled = true;
-  input.readOnly = true;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 90000);
-  try {
-    const response = await fetch(`/api/v1/scan/${encodeURIComponent(mint)}`, { signal: controller.signal });
-    if (response.status === 400) throw new Error('Enter a valid Solana mint address.');
-    if (response.status === 404) throw new Error('Token not found. Check the mint address and try again.');
-    if (!response.ok) throw new Error('The scan service is temporarily unavailable. Try again shortly.');
-    const data = await response.json();
-    if (data?.token?.mint !== mint || !Object.hasOwn(riskLabels, data.risk_level)
-      || !Number.isInteger(data.risk_score) || !Array.isArray(data.warning_flags)) {
-      throw new Error('The scan service returned an incomplete result. Try again.');
-    }
-    showResult(data);
-    status.textContent = `Report ready for ${data.token.symbol || data.token.name || 'this mint'}`;
-  } catch (error) {
-    status.classList.add('error');
-    status.textContent = controller.signal.aborted
-      ? 'The scan timed out. Try again.'
-      : error instanceof TypeError || error instanceof SyntaxError
-        ? 'Could not reach the scan service. Try again shortly.'
-        : error.message;
-  } finally {
-    clearTimeout(timeout);
-    input.readOnly = false;
-    for (const button of buttons) button.disabled = false;
-  }
-});
+  refresh.addEventListener('click', load);
+  load();
+  window.setInterval(load, 60000);
+})();
