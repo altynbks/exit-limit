@@ -44,8 +44,9 @@ export const plainText = (text: string) =>
   text.replace(/[\p{Extended_Pictographic}\p{Emoji_Presentation}\u200D\u20E3\uFE0F\u{E0020}-\u{E007F}]/gu, '').trim()
 
 export async function fetchScan(mint: string): Promise<Scan> {
-  const base = process.env.EXPO_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, '')
-  if (!base) throw new Error('Set EXPO_PUBLIC_API_BASE_URL to your scan backend')
+  const base =
+    process.env.EXPO_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, '') ||
+    'https://scan-before-you-buy-api.onrender.com'
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 15_000)
   try {

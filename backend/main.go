@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"embed"
 	"encoding/json"
 	"errors"
 	"log"
@@ -12,6 +13,9 @@ import (
 	"strings"
 	"time"
 )
+
+//go:embed web/index.html web/scanner.css web/scanner.js
+var scannerFiles embed.FS
 
 func env(key, fallback string) string {
 	if value := os.Getenv(key); value != "" {
@@ -42,6 +46,15 @@ func main() {
 func routes(scan func(context.Context, string) (scanResult, error)) http.Handler {
 	cache := scanCache{entries: make(map[string]*entry)}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, scannerFiles, "web/index.html")
+	})
+	mux.HandleFunc("GET /scanner.css", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, scannerFiles, "web/scanner.css")
+	})
+	mux.HandleFunc("GET /scanner.js", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, scannerFiles, "web/scanner.js")
+	})
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})

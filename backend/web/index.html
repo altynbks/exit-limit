@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101715">
+  <meta name="description" content="Check a Solana token’s price, liquidity and risk signals before you trade.">
+  <title>Scan Before You Buy</title>
+  <link rel="stylesheet" href="/scanner.css">
+  <script src="/scanner.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="network">Solana token scanner</p>
+      <h1>Scan Before<br>You Buy<span>.</span></h1>
+      <p>Check a token’s price, liquidity and risk signals before you trade.</p>
+    </header>
+    <section class="panel" aria-label="Scan a token">
+      <form id="scan-form">
+        <label for="mint">Solana mint address</label>
+        <div class="entry">
+          <input id="mint" name="mint" type="text" placeholder="Paste token address" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+          <button id="scan" type="submit">Scan token</button>
+        </div>
+      </form>
+      <div class="examples" aria-label="Example tokens">
+        <span>Try an example</span>
+        <button type="button" data-mint="So11111111111111111111111111111111111111112">SOL</button>
+        <button type="button" data-mint="DezXAZ8z7PnrnRJjz3wXBoRgixCa6a9aV6stbEHbonk">BONK</button>
+        <button type="button" data-mint="JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN">JUP</button>
+      </div>
+      <p id="status" role="status"></p>
+    </section>
+    <section id="result" class="panel" aria-labelledby="token-name" hidden>
+      <div class="summary">
+        <div><h2 id="token-name"></h2><p id="token-mint" class="mint"></p></div>
+        <p id="score" class="score"></p>
+      </div>
+      <dl class="metrics">
+        <div><dt>Price</dt><dd id="price"></dd></div>
+        <div><dt>Pool liquidity</dt><dd id="liquidity"></dd></div>
+        <div><dt>24h volume</dt><dd id="volume"></dd></div>
+        <div><dt>Pool age</dt><dd id="age"></dd></div>
+      </dl>
+      <h3>Risk signals</h3>
+      <ul id="warnings"></ul>
+      <p class="note">A higher score means fewer observed risk signals. It does not guarantee safety.</p>
+    </section>
+    <footer>Market and onchain data provided by <a href="https://www.coingecko.com/">CoinGecko</a>.</footer>
+  </main>
+</body>
+</html>

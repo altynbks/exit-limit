@@ -59,7 +59,9 @@ The URL is the origin or base path only, without `/api/v1`. Restart Metro after 
 
 [Deploy to Render](https://render.com/deploy?repo=https://github.com/altynbks/scan-before-you-buy) and connect your GitHub account if prompted. The included [Blueprint](render.yaml) builds the Go backend from its Dockerfile on the free plan. Enter the Pro CoinGecko key from your local `backend/.env` in Render's `COINGECKO_API_KEY` prompt. Do not put it in GitHub or Expo.
 
-After the deploy, open `https://<your-service>.onrender.com/health` and check that it returns `{"status":"ok"}`. Set `EXPO_PUBLIC_API_BASE_URL` to the service's HTTPS origin before building the APK. Render's free service sleeps when idle, so the first scan after inactivity can be slow.
+After the deploy, open `https://<your-service>.onrender.com/health` and check that it returns `{"status":"ok"}`. Render's free service sleeps when idle, so the first scan after inactivity can be slow.
+
+Open the service's root URL to scan a Solana mint in the browser. The Android app defaults to the project's Render service. Set `EXPO_PUBLIC_API_BASE_URL` to override it for another deployment.
 
 ## How Coingecko API is used
 
