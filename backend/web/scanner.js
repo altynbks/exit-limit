@@ -26,7 +26,9 @@ function poolAge(seconds) {
 function showResult(data) {
   const { token } = data;
   const setText = (id, text) => { document.getElementById(id).textContent = text; };
-  setText('token-name', [token.name, token.symbol ? `(${token.symbol})` : ''].filter(Boolean).join(' ') || 'Token');
+  const name = token.name || token.symbol || 'Token';
+  const showSymbol = token.symbol && name.toLowerCase() !== token.symbol.toLowerCase();
+  setText('token-name', showSymbol ? `${name} (${token.symbol})` : name);
   setText('token-mint', token.mint);
   setText('score', `${riskLabels[data.risk_level]} · ${data.risk_score}/100`);
   document.getElementById('risk-meter').value = data.risk_score;
