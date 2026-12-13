@@ -93,6 +93,17 @@ The backend sends `COINGECKO_API_KEY` only in the `x-cg-pro-api-key` header to i
 4. Open the resulting Solana Explorer link to check the devnet signature, self-transfer and memo. The app labels it confirmed only after RPC confirms success. If confirmation is unavailable, check Explorer before retrying. A declined or unfunded request should show an error rather than a success receipt.
 5. Optionally test a real mainnet swap with a supported wallet and a deliberate network switch. **Do not fund Fake Wallet with real mainnet assets.**
 
+### Three-minute judge demo
+
+| Time | What to show |
+| --- | --- |
+| 0:00–0:25 | On Android, open the installed APK. Explain the use case: a Seeker user sees a token QR and wants to inspect it before approving a trade. |
+| 0:25–1:15 | Scan a QR for a Solana token, or paste its mint. In one result show liquidity, pool age, both authorities, the top 10 holders’ share, and recent buys and sells. Point out which observations explain a risk flag. |
+| 1:15–2:35 | Tap **Connect**, approve in the wallet, then use **Quick Buy / Test Swap** and approve the devnet test. Show the confirmed signature in Solana Explorer. |
+| 2:35–3:00 | Open the mainnet quote preview and explain its expected and minimum output. Return to the scanner without submitting a purchase. |
+
+Before recording or handing the phone to a judge, verify the APK on that device, prepare a QR with a token mint, and fund the demo wallet with devnet SOL.
+
 ## Build an installable APK
 
 The Android package is currently `com.longtailscanner.app` and the app version is `1.0.0` / Android `versionCode` 1. Confirm ownership of the package name **before the first release**; changing it later creates a different app. Increment `expo.version` and `expo.android.versionCode` in `mobile/app.json` for updates. Use the same release signing key for every update and keep its backup outside the repository.

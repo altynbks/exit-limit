@@ -66,15 +66,36 @@ type trade struct {
 }
 
 type scanResult struct {
-	Token          metadata `json:"token"`
-	PriceUSD       *float64 `json:"price_usd"`
-	Volume24hUSD   *float64 `json:"volume_24h_usd"`
-	PoolAddress    string   `json:"pool_address,omitempty"`
-	LiquidityUSD   *float64 `json:"liquidity_usd"`
-	PoolAgeSeconds *float64 `json:"pool_age_seconds"`
-	BuySellRatio   *float64 `json:"buy_sell_ratio"`
-	Attribution    string   `json:"attribution"`
+	Token           metadata     `json:"token"`
+	PriceUSD        *float64     `json:"price_usd"`
+	Volume24hUSD    *float64     `json:"volume_24h_usd"`
+	PoolAddress     string       `json:"pool_address,omitempty"`
+	LiquidityUSD    *float64     `json:"liquidity_usd"`
+	PoolAgeSeconds  *float64     `json:"pool_age_seconds"`
+	BuySellRatio    *float64     `json:"buy_sell_ratio"`
+	MintAuthority   *bool        `json:"mint_authority_active"`
+	FreezeAuthority *bool        `json:"freeze_authority_active"`
+	Top10Holders    *float64     `json:"top_10_holders_percent"`
+	RecentTrades    *tradeCounts `json:"recent_trades"`
+	Attribution     string       `json:"attribution"`
 	assessment
+}
+
+type tradeCounts struct {
+	Buys  int `json:"buys"`
+	Sells int `json:"sells"`
+}
+
+func authorityActive(raw string) *bool {
+	var active bool
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "yes":
+		active = true
+	case "no":
+	default:
+		return nil
+	}
+	return &active
 }
 
 func (g gecko) get(ctx context.Context, path string, dst any) error {
@@ -121,6 +142,12 @@ func (g gecko) scan(ctx context.Context, mint string) (scanResult, error) {
 	m, i := market.Data.Attributes, info.Data.Attributes
 	r := scanResult{Token: metadata{mint, cmp.Or(i.Name, m.Name), cmp.Or(i.Symbol, m.Symbol), cmp.Or(i.ImageURL, m.ImageURL)},
 		PriceUSD: numeric(m.Price), Volume24hUSD: numeric(m.Volume.H24), Attribution: "Data provided by CoinGecko"}
+	r.MintAuthority = authorityActive(i.MintAuthority)
+	r.FreezeAuthority = authorityActive(i.FreezeAuthority)
+	r.Top10Holders = numeric(i.Holders.Distribution.Top10)
+	if r.Top10Holders != nil && *r.Top10Holders > 100 {
+		r.Top10Holders = nil
+	}
 	var buys, sells int
 	if len(pools.Data) > 0 {
 		p := pools.Data[0].Attributes
@@ -145,12 +172,15 @@ func (g gecko) scan(ctx context.Context, mint string) (scanResult, error) {
 				sells++
 			}
 		}
+		if trades.Data != nil {
+			r.RecentTrades = &tradeCounts{Buys: buys, Sells: sells}
+		}
 	}
 	if sells > 0 {
 		ratio := float64(buys) / float64(sells)
 		r.BuySellRatio = &ratio
 	}
-	r.assessment = score(r.LiquidityUSD, r.PoolAgeSeconds, buys, sells, i.MintAuthority, i.FreezeAuthority, numeric(i.Holders.Distribution.Top10))
+	r.assessment = score(r.LiquidityUSD, r.PoolAgeSeconds, buys, sells, i.MintAuthority, i.FreezeAuthority, r.Top10Holders)
 	return r, nil
 }
 

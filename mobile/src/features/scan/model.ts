@@ -32,6 +32,10 @@ export type Scan = {
   liquidity_usd: MarketValue
   pool_age_seconds: MarketValue
   pool_address?: string
+  mint_authority_active?: boolean | null
+  freeze_authority_active?: boolean | null
+  top_10_holders_percent?: MarketValue
+  recent_trades?: { buys: number; sells: number } | null
   risk_score: number
   risk_level: 'LOW_RISK' | 'MEDIUM_RISK' | 'HIGH_RISK'
   warning_flags: string[]
@@ -40,13 +44,14 @@ export type Entry = Scan['token'] & { liquidity: MarketValue; pool?: string; tim
 
 const marketValue = (value: unknown) =>
   value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0)
+const optionalAuthority = (value: unknown) => value == null || typeof value === 'boolean'
+const tradeCount = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 export const plainText = (text: string) =>
   text.replace(/[\p{Extended_Pictographic}\p{Emoji_Presentation}\u200D\u20E3\uFE0F\u{E0020}-\u{E007F}]/gu, '').trim()
 
 export async function fetchScan(mint: string): Promise<Scan> {
   const base =
-    process.env.EXPO_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, '') ||
-    'https://scan-before-you-buy-api.onrender.com'
+    process.env.EXPO_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, '') || 'https://scan-before-you-buy-api.onrender.com'
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 15_000)
   try {
@@ -59,6 +64,11 @@ export async function fetchScan(mint: string): Promise<Scan> {
       typeof data.token.name !== 'string' ||
       typeof data.token.symbol !== 'string' ||
       ![data.price_usd, data.liquidity_usd, data.pool_age_seconds].every(marketValue) ||
+      !optionalAuthority(data.mint_authority_active) ||
+      !optionalAuthority(data.freeze_authority_active) ||
+      (data.top_10_holders_percent != null &&
+        (!marketValue(data.top_10_holders_percent) || data.top_10_holders_percent > 100)) ||
+      (data.recent_trades != null && (!tradeCount(data.recent_trades.buys) || !tradeCount(data.recent_trades.sells))) ||
       !Number.isInteger(data.risk_score) ||
       data.risk_score < 0 ||
       data.risk_score > 100 ||

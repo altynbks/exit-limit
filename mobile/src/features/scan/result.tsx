@@ -3,6 +3,18 @@ import { CopyAddress } from '../../components/terminal'
 import { Entry, liquidityChange, plainText, poolAge, Scan, usd } from './model'
 import { c, risk, s } from './theme'
 
+function authority(active: boolean | null | undefined, effect: string) {
+  if (typeof active !== 'boolean') return 'Unavailable'
+  return active ? effect : 'Disabled'
+}
+
+function tradePressure(trades: Scan['recent_trades']) {
+  if (!trades) return 'Unavailable'
+  const { buys, sells } = trades
+  if (buys + sells === 0) return 'No trades in sample'
+  return `${buys} buys · ${sells} sells${sells > 2 * buys && buys + sells >= 5 ? ' · heavy selling' : ''}`
+}
+
 export function Result({ scan, previous }: { scan: Scan; previous?: Entry }) {
   const { token, risk_score: score } = scan
   const { label, color } = risk[scan.risk_level]
@@ -75,6 +87,25 @@ export function Result({ scan, previous }: { scan: Scan; previous?: Entry }) {
           </View>
         ))}
         {previous ? <Text style={[s.meta, s.digits]}>{liquidityChange(scan, previous)}</Text> : null}
+      </View>
+      <View style={s.card}>
+        <Text accessibilityRole="header" style={s.heading}>
+          Token security and trading
+        </Text>
+        {[
+          ['Mint authority', authority(scan.mint_authority_active, 'Can issue more tokens')],
+          ['Freeze authority', authority(scan.freeze_authority_active, 'Can freeze token accounts')],
+          [
+            'Supply held by top 10',
+            scan.top_10_holders_percent == null ? 'Unavailable' : `${scan.top_10_holders_percent.toFixed(2)}%`,
+          ],
+          ['Recent top-pool trades', tradePressure(scan.recent_trades)],
+        ].map(([name, value]) => (
+          <View key={name} style={[s.spread, styles.metric]}>
+            <Text style={[s.meta, s.fill]}>{name}</Text>
+            <Text style={[s.text, s.digits, styles.value]}>{value}</Text>
+          </View>
+        ))}
       </View>
       <View style={s.stack}>
         <Text accessibilityRole="header" style={s.heading}>

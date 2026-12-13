@@ -22,7 +22,7 @@ export const amounts = [1_000_000, 5_000_000, 10_000_000] as const
 export type Amount = (typeof amounts)[number]
 export const sol = (amount: Amount) => `${amount / 1e9} SOL`
 export const WSOL = 'So11111111111111111111111111111111111111112'
-const JUPITER = 'https://lite-api.jup.ag/swap/v1'
+const JUPITER = 'https://api.jup.ag/swap/v1'
 const jupiterProgram = address('JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4')
 const system = address('11111111111111111111111111111111')
 const memo = address('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr')
