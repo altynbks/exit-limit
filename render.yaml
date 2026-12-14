@@ -8,6 +8,8 @@ services:
     healthCheckPath: /health
     envVars:
       - key: WATCH_MINTS
-        value: DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263
+        value: DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263 JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN
       - key: COINGECKO_API_KEY
+        sync: false
+      - key: JUPITER_API_KEY
         sync: false

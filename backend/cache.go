@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-type scanCache struct {
+type marketCache struct {
 	sync.Mutex
 	entries map[string]*entry
 }
@@ -14,11 +14,11 @@ type scanCache struct {
 type entry struct {
 	ready  chan struct{}
 	until  time.Time
-	result scanResult
+	result marketResult
 	err    error
 }
 
-func (c *scanCache) get(ctx context.Context, mint string, load func(context.Context, string) (scanResult, error)) (scanResult, error) {
+func (c *marketCache) get(ctx context.Context, mint string, load func(context.Context, string) (marketResult, error)) (marketResult, error) {
 	c.Lock()
 	now := time.Now()
 	if e := c.entries[mint]; e != nil && (e.until.IsZero() || now.Before(e.until)) {
@@ -27,7 +27,7 @@ func (c *scanCache) get(ctx context.Context, mint string, load func(context.Cont
 		case <-e.ready:
 			return e.result, e.err
 		case <-ctx.Done():
-			return scanResult{}, ctx.Err()
+			return marketResult{}, ctx.Err()
 		}
 	}
 	if len(c.entries) >= 1024 {
@@ -38,7 +38,7 @@ func (c *scanCache) get(ctx context.Context, mint string, load func(context.Cont
 		}
 		if len(c.entries) >= 1024 {
 			c.Unlock()
-			return scanResult{}, errBusy
+			return marketResult{}, errBusy
 		}
 	}
 	e := &entry{ready: make(chan struct{})}

@@ -66,7 +66,7 @@ func TestAlertQuotesActualAmountAndDeduplicates(t *testing.T) {
 		{At: now.Add(-5 * time.Minute), Pools: []poolSnapshot{{"pool", 75}}},
 		{At: now, Pools: []poolSnapshot{{"pool", 70}}, PriceUSD: 1, USDCPrice: 1},
 	}
-	a, err := openAlerts(w, "test-expo-key", "")
+	a, err := openAlerts(w, "test-expo-key", "test-jupiter-key")
 	if err != nil {
 		t.Fatal(err)
 	}

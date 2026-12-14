@@ -81,42 +81,38 @@ func (w *liquidityWatch) run(g gecko, afterSample func(string)) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		usdc, err := g.tokenMarket(ctx, usdcMint)
 		cancel()
-		usdcPrice := numeric(usdc.Price)
-		if err == nil && usdcPrice != nil && *usdcPrice > 0 {
-			for _, mint := range w.mints {
-				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-				err := w.sample(ctx, g, mint, *usdcPrice)
-				cancel()
-				if err != nil {
-					log.Printf("liquidity sample for %s: %v", mint, err)
-				} else {
-					afterSample(mint)
-				}
+		var usdcPrice float64
+		if price := numeric(usdc.Price); err == nil && price != nil {
+			usdcPrice = *price
+		}
+		for _, mint := range w.mints {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			err := w.sample(ctx, g, mint, usdcPrice)
+			cancel()
+			if err != nil {
+				log.Printf("liquidity sample for %s: %v", mint, err)
+			} else {
+				afterSample(mint)
 			}
-		} else {
-			log.Print("liquidity sample skipped: USDC reference price unavailable")
 		}
 		<-ticker.C
 	}
 }
 
 func (w *liquidityWatch) sample(ctx context.Context, g gecko, mint string, usdcPrice float64) error {
-	var pools envelope[[]resource[pool]]
-	if err := g.get(ctx, "tokens/"+mint+"/pools", &pools); err != nil {
+	pools, err := g.topPools(ctx, mint)
+	if err != nil {
 		return err
 	}
 	point := liquiditySnapshot{At: time.Now().UTC(), USDCPrice: usdcPrice}
 	seen := make(map[string]bool)
-	for _, item := range pools.Data {
+	for _, item := range pools {
 		p := item.Attributes
-		reserve, price := numeric(p.Liquidity), numeric(p.Price)
+		reserve := numeric(p.Liquidity)
 		if !validAddress(p.Address) || reserve == nil || seen[p.Address] {
 			continue
 		}
 		seen[p.Address] = true
-		if point.PriceUSD == 0 && price != nil {
-			point.PriceUSD = *price
-		}
 		point.Pools = append(point.Pools, poolSnapshot{p.Address, *reserve})
 		if len(point.Pools) == 3 {
 			break
@@ -125,11 +121,7 @@ func (w *liquidityWatch) sample(ctx context.Context, g gecko, mint string, usdcP
 	if len(point.Pools) == 0 {
 		return errors.New("no observed pool reserves")
 	}
-	if point.PriceUSD == 0 {
-		market, err := g.tokenMarket(ctx, mint)
-		if err != nil {
-			return err
-		}
+	if market, err := g.tokenMarket(ctx, mint); err == nil {
 		if price := numeric(market.Price); price != nil {
 			point.PriceUSD = *price
 		}
@@ -221,10 +213,16 @@ func watchStatus(points []liquiditySnapshot, now time.Time) liquidityStatus {
 	if first == n-2 || latest.At.Sub(previous.At) > 2*samplingInterval {
 		return result
 	}
-	baseline := points[first]
-	result.Baseline = &baseline
-	result.Change = poolChange(baseline, latest)
-	earlier := poolChange(baseline, previous)
+	var earlier *float64
+	for _, baseline := range points[first : n-2] {
+		change := poolChange(baseline, latest)
+		earlier = poolChange(baseline, previous)
+		if change != nil && earlier != nil {
+			result.Baseline = &baseline
+			result.Change = change
+			break
+		}
+	}
 	switch {
 	case result.Change == nil || earlier == nil:
 		result.State = "pool_changed"

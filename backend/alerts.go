@@ -10,7 +10,6 @@ import (
 	"log"
 	"math"
 	"net/http"
-	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -45,7 +44,7 @@ func openAlerts(watch *liquidityWatch, expo, jup string) (*exitAlerts, error) {
 		Timeout:       6 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
-	if expo == "" || watch.file == "" {
+	if watch.file == "" {
 		return a, nil
 	}
 	a.file = watch.file + ".alerts"
@@ -65,11 +64,35 @@ func openAlerts(watch *liquidityWatch, expo, jup string) (*exitAlerts, error) {
 	return a, nil
 }
 
-func (a *exitAlerts) serve(w http.ResponseWriter, r *http.Request) {
-	if a.expo == "" {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Push is unavailable on this deployment"})
+func (a *exitAlerts) configured() bool {
+	return a.expo != "" && a.jup != ""
+}
+
+func (a *exitAlerts) status(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	var input struct{ Token string }
+	r.Body = http.MaxBytesReader(w, r.Body, 2048)
+	if json.NewDecoder(r.Body).Decode(&input) != nil || !expoPushToken.MatchString(input.Token) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid push registration"})
 		return
 	}
+	a.Lock()
+	alert, exists := a.items[input.Token]
+	a.Unlock()
+	a.watch.RLock()
+	_, tracked := a.watch.history[alert.Mint]
+	a.watch.RUnlock()
+	if !a.configured() || !exists || !tracked || !time.Now().Before(alert.Expires) {
+		writeJSON(w, http.StatusOK, map[string]bool{"enabled": false})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enabled": true, "mint": alert.Mint, "amount": alert.Amount, "limit": alert.Limit, "expires": alert.Expires,
+	})
+}
+
+func (a *exitAlerts) serve(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	var input exitAlert
 	r.Body = http.MaxBytesReader(w, r.Body, 2048)
 	if json.NewDecoder(r.Body).Decode(&input) != nil || !expoPushToken.MatchString(input.Token) {
@@ -77,6 +100,10 @@ func (a *exitAlerts) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Mint != "" {
+		if !a.configured() {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Push is unavailable on this deployment"})
+			return
+		}
 		a.watch.RLock()
 		_, tracked := a.watch.history[input.Mint]
 		a.watch.RUnlock()
@@ -127,7 +154,7 @@ func (a *exitAlerts) persist() error {
 }
 
 func (a *exitAlerts) check(mint string) {
-	if a.expo == "" {
+	if !a.configured() {
 		return
 	}
 	now := time.Now()
@@ -158,6 +185,9 @@ func (a *exitAlerts) check(mint string) {
 			continue
 		}
 		if alert.Sent {
+			continue
+		}
+		if status.Latest.PriceUSD <= 0 || status.Latest.USDCPrice <= 0 {
 			continue
 		}
 		gap, err := a.quoteGap(ctx, alert, status.Latest)
@@ -198,19 +228,15 @@ func (a *exitAlerts) finish(old exitAlert, sent, removed bool) {
 }
 
 func (a *exitAlerts) quoteGap(ctx context.Context, alert exitAlert, point *liquiditySnapshot) (float64, error) {
-	query := url.Values{"inputMint": {alert.Mint}, "outputMint": {usdcMint}, "amount": {alert.Amount},
-		"slippageBps": {"50"}, "swapMode": {"ExactIn"}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.jup.ag/swap/v1/quote?"+query.Encode(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, jupiterBase+exitQuotePath(alert.Mint, alert.Amount), nil)
 	if err != nil {
 		return 0, err
 	}
-	if a.jup != "" {
-		req.Header.Set("x-api-key", a.jup)
-	}
+	req.Header.Set("x-api-key", a.jup)
 	var quote struct {
 		InputMint, OutputMint, InAmount, OutAmount string
 	}
-	if err := a.request(req, &quote); err != nil {
+	if err := requestJSON(a.client, req, &quote); err != nil {
 		return 0, err
 	}
 	in, inErr := strconv.ParseUint(quote.InAmount, 10, 64)
@@ -245,7 +271,7 @@ func (a *exitAlerts) push(ctx context.Context, alert exitAlert, gap float64) (bo
 			Details struct{ Error string }
 		}
 	}
-	if err := a.request(req, &ticket); err != nil {
+	if err := requestJSON(a.client, req, &ticket); err != nil {
 		return false, err
 	}
 	if ticket.Data.Details.Error == "DeviceNotRegistered" {
@@ -257,14 +283,18 @@ func (a *exitAlerts) push(ctx context.Context, alert exitAlert, gap float64) (bo
 	return false, nil
 }
 
-func (a *exitAlerts) request(req *http.Request, target any) error {
-	resp, err := a.client.Do(req)
+type upstreamStatus int
+
+func (status upstreamStatus) Error() string { return fmt.Sprintf("upstream HTTP %d", status) }
+
+func requestJSON(client *http.Client, req *http.Request, target any) error {
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("upstream HTTP %d", resp.StatusCode)
+		return upstreamStatus(resp.StatusCode)
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(target)
 }

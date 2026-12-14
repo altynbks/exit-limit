@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"embed"
 	"encoding/json"
 	"errors"
 	"log"
@@ -13,9 +12,6 @@ import (
 	"strings"
 	"time"
 )
-
-//go:embed web/index.html web/scanner.css web/scanner.js
-var scannerFiles embed.FS
 
 func env(key, fallback string) string {
 	if value := os.Getenv(key); value != "" {
@@ -43,36 +39,34 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	alerts, err := openAlerts(watch, os.Getenv("EXPO_PUSH_ACCESS_TOKEN"), os.Getenv("JUPITER_API_KEY"))
+	alerts, err := openAlerts(watch, strings.TrimSpace(os.Getenv("EXPO_PUSH_ACCESS_TOKEN")), strings.TrimSpace(os.Getenv("JUPITER_API_KEY")))
 	if err != nil {
 		log.Fatal(err)
 	}
-	watch.pushEnabled = alerts.expo != ""
+	watch.pushEnabled = alerts.configured()
 	mux.HandleFunc("GET /api/v1/liquidity/{mint}", watch.serve)
 	mux.HandleFunc("POST /api/v1/liquidity-alert", alerts.serve)
-	mux.Handle("/", routes(cg.scan))
+	mux.HandleFunc("POST /api/v1/liquidity-alert/status", alerts.status)
+	jupiter := newSwapProxy(alerts.jup, alerts.client)
+	mux.HandleFunc("GET /api/v1/exit/quote", jupiter.quote)
+	mux.HandleFunc("POST /api/v1/exit/swap", jupiter.swap)
+	usdcCache := marketCache{entries: make(map[string]*entry)}
+	mux.Handle("/", routes(func(ctx context.Context, mint string) (marketResult, error) {
+		return cg.market(ctx, mint, &usdcCache)
+	}))
 	go watch.run(cg, alerts.check)
 	server := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: mux,
-		ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 60 * time.Second}
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 8 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 60 * time.Second}
 	log.Fatal(server.ListenAndServe())
 }
 
-func routes(scan func(context.Context, string) (scanResult, error)) http.Handler {
-	cache := scanCache{entries: make(map[string]*entry)}
+func routes(market func(context.Context, string) (marketResult, error)) http.Handler {
+	cache := marketCache{entries: make(map[string]*entry)}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFileFS(w, r, scannerFiles, "web/index.html")
-	})
-	mux.HandleFunc("GET /scanner.css", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFileFS(w, r, scannerFiles, "web/scanner.css")
-	})
-	mux.HandleFunc("GET /scanner.js", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFileFS(w, r, scannerFiles, "web/scanner.js")
-	})
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
-	mux.HandleFunc("GET /api/v1/scan/{mint}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/market/{mint}", func(w http.ResponseWriter, r *http.Request) {
 		mint := r.PathValue("mint")
 		if !validAddress(mint) {
 			writeJSON(w, 400, map[string]string{"error": "Invalid Solana mint address"})
@@ -80,14 +74,14 @@ func routes(scan func(context.Context, string) (scanResult, error)) http.Handler
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
-		result, err := cache.get(ctx, mint, scan)
+		result, err := cache.get(ctx, mint, market)
 		switch {
 		case err == nil:
 			writeJSON(w, 200, result)
 		case errors.Is(err, errNotFound):
 			writeJSON(w, 404, map[string]string{"error": "Token not found"})
 		case errors.Is(err, errBusy):
-			writeJSON(w, 503, map[string]string{"error": "Scan service busy; try again shortly"})
+			writeJSON(w, 503, map[string]string{"error": "Market service busy; try again shortly"})
 		case errors.Is(err, context.DeadlineExceeded):
 			writeJSON(w, 504, map[string]string{"error": "CoinGecko timed out"})
 		default:
