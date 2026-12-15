@@ -35,6 +35,18 @@ func main() {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /.well-known/assetlinks.json", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "public, max-age=300")
+		json.NewEncoder(w).Encode([]map[string]any{{
+			"relation": []string{"delegate_permission/common.handle_all_urls"},
+			"target": map[string]any{
+				"namespace": "android_app",
+				"package_name": "com.longtailscanner.app",
+				"sha256_cert_fingerprints": []string{"14:EB:5F:E0:35:1F:95:7E:02:7C:9D:0F:FE:41:1B:A0:55:22:33:15:CD:63:AD:C7:1A:70:B1:89:61:F3:44:E7"},
+			},
+		}})
+	})
 	watch, err := openWatch(strings.Fields(os.Getenv("WATCH_MINTS")), os.Getenv("WATCH_FILE"))
 	if err != nil {
 		log.Fatal(err)
