@@ -81,7 +81,11 @@ For a local installable build, run `npm run android:build` from `mobile/`, then 
 
 ## Screenshots
 
-Capture the wallet and SPL positions, the 25% and full comparisons, and the sale review from the installed Android APK. Include the reserve-history state shown by the actual backend. Current build screenshots and a verified release APK are pending device capture.
+Still frames from the Exit Limit demo video. Quote and market values reflect the recording time.
+
+| Compare a partial exit | Review market and reserve data | Confirmed on-chain transaction |
+| --- | --- | --- |
+| <img src="docs/screenshots/exit-comparison.png" alt="Exit Limit comparing a 25% sale with the full position" width="280" /> | <img src="docs/screenshots/market-reserves.png" alt="Exit Limit market prices, pool reserves, and reserve history" width="280" /> | <img src="docs/screenshots/confirmed-sale.png" alt="Exit Limit showing a wallet-confirmed on-chain transaction" width="280" /> |
 
 ## Checks
 
