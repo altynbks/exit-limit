@@ -23,6 +23,10 @@ Exit Limit is a native Android app for Solana wallet holders. Compare executable
 
 > **Your wallet signs every sale.** Exit Limit prepares and checks the transaction; it never sells in the background.
 
+### Built during Long Tail
+
+Hackathon development began on December 9, 2026. The distinct feature built for this track is a native, wallet-connected exit workflow: compare 25% and full-position Jupiter quotes with CoinGecko market data, review and simulate the sale through Mobile Wallet Adapter before wallet approval, and monitor pool-reserve changes for alerts. The repository history records this work from December 9–15.
+
 ### At a glance
 
 | Compare | Review | Monitor |
