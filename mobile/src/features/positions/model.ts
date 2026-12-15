@@ -8,9 +8,7 @@ import {
   type Address,
 } from '@solana/kit'
 import type { Client } from '@wallet-ui/react-native-kit'
-import { apiBase } from '../scan/model'
 import { timed } from '../wallet/execute'
-import { USDC, WSOL } from '../wallet/transactions'
 
 const tokenProgram = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')
 const associatedTokenProgram = address('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')
@@ -46,8 +44,12 @@ export async function tokenAccount(owner: Address, mint: Address) {
 }
 
 export async function readPositions(client: Client, owner: Address): Promise<Position[]> {
-  const { value } = await timed((abortSignal) =>
-    client.rpc
+  const { value } = await timed(async (abortSignal) => {
+    const genesis = await client.rpc.getGenesisHash().send({ abortSignal })
+    if (genesis !== '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d') {
+      throw new Error('The app is connected to the wrong Solana network.')
+    }
+    return client.rpc
       .getTokenAccountsByOwner(
         owner,
         { programId: tokenProgram },
@@ -56,12 +58,13 @@ export async function readPositions(client: Client, owner: Address): Promise<Pos
           encoding: 'jsonParsed',
         },
       )
-      .send({ abortSignal }),
-  )
+      .send({ abortSignal })
+  })
   const positions = value.map(async ({ pubkey, account }): Promise<Position | undefined> => {
     if (typeof account.data !== 'object' || !('parsed' in account.data)) return
-    const { mint, tokenAmount, state } = account.data.parsed.info
-    if (state !== 'initialized' || mint === USDC || mint === WSOL || tokenAmount.amount === '0') return
+    const { mint, tokenAmount, state, owner: tokenOwner } = account.data.parsed.info
+    if (account.owner !== tokenProgram || tokenOwner !== owner || state !== 'initialized' || tokenAmount.amount === '0')
+      return
     const mintAddress = address(mint)
     if (pubkey !== (await tokenAccount(owner, mintAddress))) return
     return { mint: mintAddress, account: pubkey, raw: BigInt(tokenAmount.amount), decimals: tokenAmount.decimals }
@@ -69,37 +72,9 @@ export async function readPositions(client: Client, owner: Address): Promise<Pos
   return (await Promise.all(positions)).filter((position) => position !== undefined)
 }
 
-type Snapshot = {
-  observed_at: string
-  price_usd: number
-  usdc_price_usd: number
-  pools: { address: string; reserve_usd: number }[]
-}
-
-export type Liquidity = {
-  latest: Snapshot | null
-  baseline: Snapshot | null
-  reserve_change_pct: number | null
-  alerts_enabled: boolean
-  state: 'collecting' | 'pool_changed' | 'observed' | 'deteriorating' | 'stale'
-}
-
-export async function fetchLiquidity(mint: Address) {
-  return timed(async (signal): Promise<Liquidity | null> => {
-    const response = await fetch(`${apiBase}/api/v1/liquidity/${mint}`, { signal })
-    if (response.status === 404) return null
-    if (!response.ok) throw new Error('CoinGecko history service is unavailable.')
-    const data = await response.json()
-    if (!['collecting', 'pool_changed', 'observed', 'deteriorating', 'stale'].includes(data?.state)) {
-      throw new Error('The history service returned an incomplete response.')
-    }
-    return data
-  })
-}
-
-export function exitGap(amount: bigint, decimals: number, expected: string, price: number, usdcPrice: number) {
+export function exitEstimate(amount: bigint, decimals: number, expected: string, price: number, usdcPrice: number) {
   const referenceUSD = (Number(amount) / 10 ** decimals) * price
   const quoteUSD = (Number(expected) / 1e6) * usdcPrice
   if (!Number.isFinite(referenceUSD) || referenceUSD <= 0 || !Number.isFinite(quoteUSD) || quoteUSD <= 0) return
-  return (1 - quoteUSD / referenceUSD) * 100
+  return { referenceUSD, quoteUSD, gap: (1 - quoteUSD / referenceUSD) * 100 }
 }

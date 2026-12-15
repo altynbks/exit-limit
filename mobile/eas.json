@@ -6,6 +6,10 @@
   "build": {
     "production": {
       "environment": "production",
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://scan-before-you-buy-api.onrender.com",
+        "EAS_NO_FROZEN_LOCKFILE": "1"
+      },
       "android": {
         "buildType": "apk"
       }

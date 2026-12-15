@@ -1,7 +1,7 @@
 import { openURL } from 'expo-linking'
 import { Text, View } from 'react-native'
 import { useNetwork } from '../features/network/use-network'
-import { s } from '../features/scan/theme'
+import { s } from './theme'
 import { Action, CopyAddress } from './terminal'
 
 export function AppAddressLink({ address, label }: { address: string; label: string }) {

@@ -1,6 +1,6 @@
 import { StyleSheet, View } from 'react-native'
 import { Action } from '../../components/terminal'
-import { s } from '../scan/theme'
+import { s } from '../../components/theme'
 import { useNetwork } from './use-network'
 
 export function NetworkUiSelect() {

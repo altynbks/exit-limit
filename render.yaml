@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: scan-before-you-buy-api
+    name: exit-limit-api
     runtime: docker
     plan: free
     dockerfilePath: ./backend/Dockerfile

@@ -1,36 +1,33 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  AccountRole,
   address,
   appendTransactionMessageInstruction,
+  appendTransactionMessageInstructions,
   blockhash,
   compileTransaction,
   createTransactionMessage,
   getBase64EncodedWireTransaction,
+  getCompiledTransactionMessageCodec,
   getCompiledTransactionMessageDecoder,
   pipe,
   setTransactionMessageFeePayer,
   setTransactionMessageLifetimeUsingBlockhash,
   signature,
 } from '@solana/kit'
-import { confirmation, execute } from '../src/features/wallet/execute.ts'
-import {
-  buildSwap,
-  checkQuote,
-  devnetTest,
-  getExitQuote,
-  tokenUnits,
-  USDC,
-  WSOL,
-} from '../src/features/wallet/transactions.ts'
+import { confirmation, preflight, send } from '../src/features/wallet/execute.ts'
+import { reviewedMessageDifference } from '../src/features/wallet/reviewed-message.ts'
+import { buildExit, getExitQuote, tokenUnits, USDC } from '../src/features/wallet/transactions.ts'
 
-const payer = address(WSOL),
-  mint = address('JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN')
+process.env.EXPO_PUBLIC_API_BASE_URL = 'https://exit-limit.example'
+const payer = address('So11111111111111111111111111111111111111112')
+const mint = address('JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN')
 const lifetime = { blockhash: blockhash('11111111111111111111111111111111'), lastValidBlockHeight: 100n }
-const amount = 10_000_000
+const amount = 9_007_199_254_740_999n
 const quote = {
-  inputMint: WSOL,
-  outputMint: mint,
+  inputMint: mint,
+  outputMint: USDC,
   inAmount: String(amount),
   outAmount: '1000',
   otherAmountThreshold: '995',
@@ -38,85 +35,179 @@ const quote = {
   slippageBps: 50,
   routePlan: [{}],
 }
+const proof = 'a'.repeat(43)
+const tx = compileTransaction(
+  pipe(
+    createTransactionMessage({ version: 0 }),
+    (msg) => setTransactionMessageFeePayer(payer, msg),
+    (msg) => setTransactionMessageLifetimeUsingBlockhash(lifetime, msg),
+    (msg) =>
+      appendTransactionMessageInstruction(
+        { programAddress: address('JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4') },
+        msg,
+      ),
+  ),
+)
 
-test('exit quotes preserve raw SPL amounts and reject a different quote direction', async (t) => {
-  const raw = 9_007_199_254_740_999n
-  let returnedMint = USDC
+test('exit quotes preserve raw SPL amounts and reject mismatched routes', async (t) => {
+  let response = quote
   t.mock.method(globalThis, 'fetch', async (url: string) => {
-    const params = new URL(url).searchParams
-    assert.equal(params.get('inputMint'), mint)
-    assert.equal(params.get('outputMint'), USDC)
-    assert.equal(params.get('amount'), String(raw))
-    return Response.json({ ...quote, inputMint: mint, outputMint: returnedMint, inAmount: String(raw) })
+    const request = new URL(url)
+    assert.equal(request.pathname, '/api/v1/exit/quote')
+    assert.equal(request.searchParams.get('mint'), mint)
+    assert.equal(request.searchParams.get('amount'), String(amount))
+    return Response.json({ quote: JSON.stringify(response), until: String(Math.floor(Date.now() / 1000) + 30), proof })
   })
-  assert.equal((await getExitQuote(mint, raw)).quote.outAmount, '1000')
-  returnedMint = WSOL
-  await assert.rejects(getExitQuote(mint, raw), /matching/)
-})
-
-test('devnet wire message contains only a self-transfer and the scanned verdict', () => {
-  const tx = devnetTest(payer, amount, mint, 72, lifetime)
-  const msg = getCompiledTransactionMessageDecoder().decode(tx.messageBytes)
-  assert.equal(msg.version, 'legacy')
-  assert.deepEqual(Object.keys(tx.signatures), [payer])
-  assert.equal(msg.instructions.length, 2)
-  const [transfer, memo] = msg.instructions
-  assert.equal(msg.staticAccounts[transfer.programAddressIndex], '11111111111111111111111111111111')
-  assert.deepEqual(Array.from(transfer.accountIndices ?? []), [0, 0])
-  assert.equal(msg.staticAccounts[0], payer)
-  const bytes = Buffer.from(transfer.data!)
-  assert.equal(bytes.readUInt32LE(), 2)
-  assert.equal(bytes.readBigUInt64LE(4), BigInt(amount))
-  assert.equal(msg.staticAccounts[memo.programAddressIndex], 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr')
-  assert.equal(Buffer.from(memo.data!).toString(), `Verified via CoinGecko LongTail Scanner: ${mint} Score 72`)
-})
-
-test('mainnet requires a current exact-input quote for the selected token, amount and minimum output', async () => {
-  assert.equal(checkQuote(quote, mint, amount), quote)
+  assert.deepEqual((await getExitQuote(mint, amount)).quote, quote)
+  assert.equal(tokenUnits('1000100', 6), '1.0001')
   for (const edit of [
     { inAmount: '1' },
     { outputMint: payer },
     { otherAmountThreshold: '1' },
     { slippageBps: 100 },
     { routePlan: [] },
-  ])
-    assert.throws(() => checkQuote({ ...quote, ...edit }, mint, amount))
-  await assert.rejects(buildSwap({ quote, expires: 0, decimals: 6 }, payer, mint, amount), /expired/)
-  assert.equal(tokenUnits('1000100', 6), '1.0001')
+  ]) {
+    response = { ...quote, ...edit }
+    await assert.rejects(getExitQuote(mint, amount), /matching/)
+  }
 })
 
 const rpcValue = (value: unknown) => ({ send: async () => ({ value, context: { slot: 42n } }) })
-test('requires funds, preflights, hands off once to MWA, and distinguishes rejection from submission', async () => {
-  let funds = 0n,
-    signCalls = 0,
-    reject = false
+test('checks fee funding and simulation before the explicit MWA handoff', async () => {
+  let signCalls = 0
+  let submitCalls = 0
+  let walletError: { code: number; message: string } | undefined
+  let walletTxOverride: typeof tx | undefined
+  let simulationError: string | null = null
+  const latest = { blockhash: blockhash(payer), lastValidBlockHeight: 200n }
+  let simulatedWire: string | undefined
   const wallet = {
-    chain: 'solana:devnet',
+    chain: 'solana:mainnet',
     account: { address: payer },
     client: {
       rpc: {
-        getBalance: () => rpcValue(funds),
-        getLatestBlockhash: () => rpcValue(lifetime),
+        getLatestBlockhash: () => ({ send: async () => ({ value: latest, context: { slot: 40n } }) }),
         getFeeForMessage: () => rpcValue(5000n),
-        simulateTransaction: () => rpcValue({ err: null }),
+        sendTransaction: (wire: string, config: Record<string, unknown>) => {
+          submitCalls++
+          assert.equal(config.encoding, 'base64')
+          assert.equal(config.preflightCommitment, 'confirmed')
+          assert.equal(config.minContextSlot, 40n)
+          assert.equal(config.maxRetries, 3n)
+          assert.notEqual(wire, undefined)
+          return { send: async () => '1'.repeat(64) }
+        },
+        simulateTransaction: (wire: string) => {
+          simulatedWire = wire
+          return rpcValue({ err: simulationError })
+        },
       },
     },
-    signAndSendTransactions: async (_tx: unknown, slot: bigint) => {
-      assert.equal(slot, 42n)
+    signTransactions: async (prepared: typeof tx) => {
+      assert.equal(getBase64EncodedWireTransaction(prepared), simulatedWire)
       signCalls++
-      if (reject) throw new Error('Wallet request declined')
-      return new Uint8Array(64)
+      if (walletError) throw walletError
+      const result = walletTxOverride ?? prepared
+      return { ...result, signatures: { ...result.signatures, [payer]: new Uint8Array(64).fill(1) } }
     },
-  } as unknown as Parameters<typeof execute>[0]
-  await assert.rejects(execute(wallet, mint, 72, amount), /Insufficient SOL/)
+  } as unknown as Parameters<typeof send>[0]
+  const check = (balance: bigint) =>
+    preflight(wallet.client, tx, balance, 'Insufficient SOL', new AbortController().signal, [mint])
+  await assert.rejects(check(0n), /Insufficient SOL/)
+  simulationError = 'InstructionError'
+  await assert.rejects(check(5000n), /failed simulation/)
+  simulationError = null
+  const { tx: prepared, slot, fee } = await check(5000n)
+  assert.equal(fee, 5000n)
+  const decoder = getCompiledTransactionMessageDecoder()
+  assert.deepEqual(decoder.decode(prepared.messageBytes), {
+    ...decoder.decode(tx.messageBytes),
+    lifetimeToken: latest.blockhash,
+  })
   assert.equal(signCalls, 0)
-  funds = 100_000_000n
-  await assert.rejects(execute({ ...wallet, chain: 'solana:mainnet' }, mint, 72, amount), /Review a mainnet quote/)
-  assert.equal(await execute(wallet, mint, 72, amount), '1'.repeat(64))
+  await assert.rejects(
+    send({ ...wallet, chain: 'solana:devnet' }, prepared, slot, Infinity, async () => {}),
+    /mainnet/,
+  )
+  assert.equal(await send(wallet, prepared, slot, Infinity, async () => {}), '1'.repeat(64))
   assert.equal(signCalls, 1)
-  reject = true
-  await assert.rejects(execute(wallet, mint, 72, amount), /declined/)
-  assert.equal(signCalls, 2)
+  assert.equal(submitCalls, 1)
+  const codec = getCompiledTransactionMessageCodec()
+  const message = codec.decode(prepared.messageBytes)
+  if (message.version !== 0) throw new Error('Expected a v0 message in the fixture.')
+  walletTxOverride = {
+    ...prepared,
+    lifetimeConstraint: tx.lifetimeConstraint,
+    messageBytes: codec.encode({
+      ...message,
+      header: { ...message.header, numReadonlyNonSignerAccounts: message.header.numReadonlyNonSignerAccounts + 1 },
+      staticAccounts: [...message.staticAccounts, address('ComputeBudget111111111111111111111111111111')],
+      instructions: [
+        ...message.instructions,
+        {
+          programAddressIndex: message.staticAccounts.length,
+          accountIndices: [],
+          data: new Uint8Array([2, 0, 0, 0, 0]),
+        },
+        {
+          programAddressIndex: message.staticAccounts.length,
+          accountIndices: [],
+          data: new Uint8Array([2, 16, 39, 0, 0]),
+        },
+      ],
+    }) as typeof prepared.messageBytes,
+  }
+  assert.equal(await send(wallet, prepared, slot, Infinity, async () => {}), '1'.repeat(64))
+  assert.equal(submitCalls, 2)
+  walletTxOverride = undefined
+  for (const [code, expected] of [
+    [-1, /authorization failed \(MWA -1\)/],
+    [-3, /did not sign the transaction \(MWA -3\)/],
+    [-4, /Check wallet activity before retrying/],
+  ] as const) {
+    walletError = { code, message: 'Wallet request declined' }
+    await assert.rejects(
+      send(wallet, prepared, slot, Infinity, async () => {}),
+      expected,
+    )
+  }
+  assert.equal(signCalls, 5)
+  assert.equal(submitCalls, 2)
+})
+
+test('accepts Phantom read-only assertions and rejects changes to the reviewed swap', () => {
+  const compute = address('ComputeBudget111111111111111111111111111111')
+  const lighthouse = address('L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95')
+  const destination = { address: address(USDC), role: AccountRole.WRITABLE }
+  const swap = {
+    programAddress: address('JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4'),
+    accounts: [destination],
+    data: new Uint8Array([42]),
+  }
+  const guard = {
+    programAddress: lighthouse,
+    accounts: [{ ...destination, role: AccountRole.READONLY }],
+    data: new Uint8Array([6, 0, 0]),
+  }
+  const limit = { programAddress: compute, data: new Uint8Array([2, 0xa0, 0x86, 1, 0]) }
+  const base = pipe(
+    createTransactionMessage({ version: 0 }),
+    (msg) => setTransactionMessageFeePayer(payer, msg),
+    (msg) => setTransactionMessageLifetimeUsingBlockhash(lifetime, msg),
+  )
+  const reviewed = compileTransaction(appendTransactionMessageInstructions([limit, swap], base))
+  const signed = compileTransaction(appendTransactionMessageInstructions([swap, limit, guard], base))
+  assert.equal(reviewedMessageDifference(reviewed, signed), undefined)
+  for (const instructions of [
+    [{ ...swap, data: new Uint8Array([43]) }, limit, guard],
+    [{ ...swap, accounts: [{ ...destination, role: AccountRole.READONLY }] }, limit, guard],
+    [swap, limit, { ...guard, data: new Uint8Array([0, 0, 0]) }],
+    [swap, limit, { ...guard, accounts: [{ ...guard.accounts[0], address: mint }] }],
+  ]) {
+    assert.ok(
+      reviewedMessageDifference(reviewed, compileTransaction(appendTransactionMessageInstructions(instructions, base))),
+    )
+  }
 })
 
 test('reports confirmation only if the cluster returned a successful status', async () => {
@@ -132,29 +223,23 @@ test('reports confirmation only if the cluster returned a successful status', as
   }
 })
 
-test('Jupiter build uses the reviewed quote and only accepts a swap for the connected payer', async (t) => {
-  const tx = compileTransaction(
-    pipe(
-      createTransactionMessage({ version: 0 }),
-      (msg) => setTransactionMessageFeePayer(payer, msg),
-      (msg) => setTransactionMessageLifetimeUsingBlockhash(lifetime, msg),
-      (msg) =>
-        appendTransactionMessageInstruction(
-          { programAddress: address('JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4') },
-          msg,
-        ),
-    ),
-  )
-  const offer = { quote, expires: Date.now() + 30000, decimals: 6 }
+test('builds only the current reviewed exit quote for the connected payer', async (t) => {
+  const wire = JSON.stringify(quote)
+  const offer = { quote, wire, until: String(Math.floor(Date.now() / 1000) + 30), proof, expires: Date.now() + 30000 }
   let requestBody: Record<string, unknown> = {}
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-    assert.equal(url, 'https://api.jup.ag/swap/v1/swap')
+    assert.equal(url, 'https://exit-limit.example/api/v1/exit/swap')
     assert.equal(init.method, 'POST')
     requestBody = JSON.parse(String(init.body))
-    return Response.json({ swapTransaction: getBase64EncodedWireTransaction(tx) })
+    return Response.json({
+      swapTransaction: getBase64EncodedWireTransaction(tx),
+      simulationError: { InstructionError: [0, 'Custom'] },
+    })
   })
-  assert.deepEqual((await buildSwap(offer, payer, mint, amount)).messageBytes, tx.messageBytes)
-  assert.deepEqual(requestBody.quoteResponse, quote)
+  await assert.rejects(buildExit({ ...offer, expires: 0 }, payer, mint, amount), /expired/)
+  assert.deepEqual((await buildExit(offer, payer, mint, amount)).messageBytes, tx.messageBytes)
+  assert.equal(requestBody.quoteResponse, wire)
+  assert.equal(requestBody.proof, proof)
   assert.equal(requestBody.userPublicKey, payer)
-  await assert.rejects(buildSwap(offer, mint, mint, amount), /Unexpected Jupiter transaction/)
+  await assert.rejects(buildExit(offer, mint, mint, amount), /Unexpected Jupiter transaction/)
 })

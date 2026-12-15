@@ -1,8 +1,8 @@
 import {
-  address,
   getBase58Decoder,
   getBase64Decoder,
   getBase64EncodedWireTransaction,
+  getCompiledTransactionMessageCodec,
   signature,
   type Address,
   type Signature,
@@ -10,9 +10,13 @@ import {
   type TransactionMessageBytesBase64,
 } from '@solana/kit'
 import type { Client, useMobileWallet } from '@wallet-ui/react-native-kit'
-import { buildSwap, devnetTest, type Amount, type Offer } from './transactions.ts'
+import { WalletSaleError } from './errors.ts'
+import { reviewedMessageDifference } from './reviewed-message.ts'
 
-type Wallet = Pick<ReturnType<typeof useMobileWallet>, 'account' | 'chain' | 'client' | 'signAndSendTransactions'>
+type Wallet = Pick<
+  ReturnType<typeof useMobileWallet>,
+  'account' | 'chain' | 'client' | 'signTransactions' | 'signAndSendTransactions'
+>
 export async function timed<T>(work: (signal: AbortSignal) => Promise<T>, ms = 15000) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), ms)
@@ -23,58 +27,35 @@ export async function timed<T>(work: (signal: AbortSignal) => Promise<T>, ms = 1
   }
 }
 
-export async function execute(wallet: Wallet, mint: string, score: number, amount: Amount, offer?: Offer) {
-  const { account, chain, client } = wallet
-  if (!account) throw new Error('Connect a wallet before signing.')
-  if (chain !== 'solana:devnet' && chain !== 'solana:mainnet') throw new Error('Unsupported wallet network.')
-  const devnet = chain === 'solana:devnet'
-  if (!devnet && !offer) throw new Error('Review a mainnet quote before signing.')
-  const payer = account.address
-  const { tx, slot } = await timed(async (abortSignal) => {
-    const opts = { abortSignal }
-    const balance = await client.rpc.getBalance(payer, { commitment: 'confirmed' }).send(opts)
-    const funding = `Insufficient SOL. Fund ${devnet ? 'this devnet wallet with test SOL' : 'this mainnet wallet'} for the amount and fees.`
-    if (balance.value <= BigInt(amount)) throw new Error(funding)
-    const tx = devnet
-      ? devnetTest(
-          payer,
-          amount,
-          address(mint),
-          score,
-          (await client.rpc.getLatestBlockhash({ commitment: 'confirmed' }).send(opts)).value,
-        )
-      : await buildSwap(offer!, payer, address(mint), amount)
-    const { slot } = await preflight(client, tx, balance.value, BigInt(amount), funding, abortSignal)
-    return { tx, slot }
-  })
-  if (!devnet && Date.now() >= offer!.expires) throw new Error('Quote expired. Request a new quote.')
-  return send(wallet, tx, slot)
-}
-
 export async function preflight(
   client: Client,
   tx: Transaction,
   solBalance: bigint,
-  spendLamports: bigint,
   funding: string,
   abortSignal: AbortSignal,
-  accounts?: Address[],
+  accounts: Address[],
 ) {
   const opts = { abortSignal }
+  const { context, value: lifetime } = await client.rpc.getLatestBlockhash({ commitment: 'finalized' }).send(opts)
+  const codec = getCompiledTransactionMessageCodec()
+  const message = codec.decode(tx.messageBytes)
+  // Change only the blockhash. The instructions, accounts and lookup tables remain those from Jupiter.
+  const freshTx: Transaction = {
+    ...tx,
+    messageBytes: codec.encode({ ...message, lifetimeToken: lifetime.blockhash }) as Transaction['messageBytes'],
+  }
   const fee = await client.rpc
-    .getFeeForMessage(getBase64Decoder().decode(tx.messageBytes) as TransactionMessageBytesBase64, {
+    .getFeeForMessage(getBase64Decoder().decode(freshTx.messageBytes) as TransactionMessageBytesBase64, {
       commitment: 'confirmed',
     })
     .send(opts)
   if (fee.value === null) throw new Error('Transaction expired. Start again for a fresh blockhash.')
-  if (solBalance < spendLamports + fee.value) throw new Error(funding)
-  const wire = getBase64EncodedWireTransaction(tx)
+  if (solBalance < fee.value) throw new Error(funding)
+  const wire = getBase64EncodedWireTransaction(freshTx)
   const config = { encoding: 'base64', commitment: 'confirmed', sigVerify: false } as const
-  const sim = accounts
-    ? await client.rpc
-        .simulateTransaction(wire, { ...config, accounts: { addresses: accounts, encoding: 'base64' } })
-        .send(opts)
-    : await client.rpc.simulateTransaction(wire, config).send(opts)
+  const sim = await client.rpc
+    .simulateTransaction(wire, { ...config, accounts: { addresses: accounts, encoding: 'base64' } })
+    .send(opts)
   if (sim.value.err) {
     if (
       /insufficient|rent/i.test(String(sim.value.err)) ||
@@ -83,12 +64,76 @@ export async function preflight(
       throw new Error(funding)
     throw new Error('The transaction failed simulation. Nothing was sent. Check the network or refresh the quote.')
   }
-  return { slot: sim.context.slot, fee: fee.value, accounts: 'accounts' in sim.value ? sim.value.accounts : undefined }
+  return {
+    tx: freshTx,
+    slot: context.slot,
+    lastValidBlockHeight: lifetime.lastValidBlockHeight,
+    fee: fee.value,
+    accounts: sim.value.accounts,
+  }
 }
 
-export async function send(wallet: Wallet, tx: Transaction, slot: bigint) {
-  // This hook reauthorizes via MWA transact, then calls wallet.signAndSendTransactions.
-  return signature(getBase58Decoder().decode(await wallet.signAndSendTransactions(tx, slot)))
+export async function send(
+  wallet: Wallet,
+  tx: Transaction,
+  slot: bigint,
+  expires = Infinity,
+  validateSigned: (signedTx: Transaction) => Promise<void>,
+) {
+  if (wallet.chain !== 'solana:mainnet') {
+    throw new Error('Switch your wallet to mainnet before signing.')
+  }
+  if (!wallet.account || !(wallet.account.address in tx.signatures)) {
+    throw new Error('Reconnect the wallet shown in the sale review before signing.')
+  }
+  let signedTx: Transaction
+  try {
+    signedTx = await wallet.signTransactions(tx)
+  } catch (cause) {
+    // Only a missing method permits a second handoff. A refusal ends this sale.
+    if (!cause || typeof cause !== 'object' || !('code' in cause) || String(cause.code) !== '-32601') {
+      throw new WalletSaleError(cause)
+    }
+    if (Date.now() >= expires) throw new Error('Quote expired. Prepare a new sale.')
+    try {
+      return signature(getBase58Decoder().decode(await wallet.signAndSendTransactions(tx, slot)))
+    } catch (error) {
+      throw new WalletSaleError(error)
+    }
+  }
+  if (Date.now() >= expires) throw new Error('Quote expired during signing. Prepare a new sale.')
+  if (!signedTx.signatures[wallet.account.address]) {
+    throw new Error('The wallet returned the sale without your signature. Nothing was submitted.')
+  }
+  let difference: string | undefined
+  try {
+    difference = reviewedMessageDifference(tx, signedTx)
+  } catch (cause) {
+    throw new Error('The wallet returned an invalid sale transaction. Nothing was submitted.', { cause })
+  }
+  if (difference) {
+    throw new Error(`The wallet changed the reviewed sale (${difference}). Nothing was submitted.`)
+  }
+  await validateSigned(signedTx)
+  if (Date.now() >= expires) throw new Error('Quote expired during validation. Prepare a new sale.')
+  try {
+    return await timed((abortSignal) =>
+      wallet.client.rpc
+        .sendTransaction(getBase64EncodedWireTransaction(signedTx), {
+          encoding: 'base64',
+          preflightCommitment: 'confirmed',
+          minContextSlot: slot,
+          maxRetries: 3n,
+        })
+        .send({ abortSignal }),
+    )
+  } catch (cause) {
+    const sig = getBase58Decoder().decode(signedTx.signatures[wallet.account.address]!)
+    throw new Error(
+      `Signed sale. RPC submission could not be confirmed. Check this signature before retrying: ${sig}`,
+      { cause },
+    )
+  }
 }
 
 export async function confirmation(client: Client, sig: Signature) {

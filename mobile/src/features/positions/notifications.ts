@@ -8,7 +8,7 @@ import {
   setNotificationChannelAsync,
 } from 'expo-notifications'
 import { Platform } from 'react-native'
-import { apiBase } from '../scan/model'
+import { apiUrl } from '../../utils/api'
 import { timed } from '../wallet/execute'
 import type { Position } from './model'
 
@@ -16,29 +16,53 @@ const storageKey = 'exit-limit:watch:v1'
 const channelId = 'exit-alerts'
 
 type Watch = { token: string; mint: string; amount: string; limit: number; expires: string; owner: string }
+type WatchStatus = { watch: Watch; status: 'registered' | 'inactive' | 'blocked' | 'unknown' }
 
-export async function activeWatch(): Promise<Watch | null> {
+export const pushInBuild = () =>
+  Platform.OS === 'android' && Constants.expoConfig?.extra?.androidPushConfigured === true
+
+export async function activeWatch(): Promise<WatchStatus | null> {
   const raw = await AsyncStorage.getItem(storageKey)
   if (!raw) return null
   const watch: Watch = JSON.parse(raw)
-  return Date.parse(watch.expires) > Date.now() ? watch : null
+  if (Date.parse(watch.expires) <= Date.now()) return { watch, status: 'inactive' }
+  try {
+    const registration = await register({ token: watch.token }, '/status')
+    if (registration.enabled === false) return { watch, status: 'inactive' }
+    if (
+      registration.enabled !== true ||
+      registration.mint !== watch.mint ||
+      registration.amount !== watch.amount ||
+      registration.limit !== watch.limit ||
+      Date.parse(registration.expires) !== Date.parse(watch.expires)
+    ) {
+      return { watch, status: 'unknown' }
+    }
+    const permission = await getPermissionsAsync()
+    return { watch, status: permission.granted ? 'registered' : 'blocked' }
+  } catch {
+    return { watch, status: 'unknown' }
+  }
 }
 
-async function register(body: Record<string, string | number>) {
+async function register(body: Record<string, string | number>, suffix = '') {
   return timed(async (signal) => {
-    const response = await fetch(`${apiBase}/api/v1/liquidity-alert`, {
+    const response = await fetch(apiUrl(`liquidity-alert${suffix}`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal,
     })
-    if (!response.ok) throw new Error('Android alerts are unavailable on this backend.')
-    return response.json()
+    const data = await response.json().catch(() => null)
+    if (!response.ok || typeof data?.enabled !== 'boolean') {
+      throw new Error(typeof data?.error === 'string' ? data.error : 'Android alert service unavailable.')
+    }
+    return data
   })
 }
 
 export async function enableWatch(position: Position, owner: string, limit: number) {
-  if (Platform.OS !== 'android') throw new Error('Exit alerts require the Android app.')
+  if (!pushInBuild()) throw new Error('Android push setup is missing in this build.')
   const projectId = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId
   if (!projectId) throw new Error('Android push setup is missing in this build.')
   await setNotificationChannelAsync(channelId, {
@@ -51,6 +75,9 @@ export async function enableWatch(position: Position, owner: string, limit: numb
   const { data: token } = await getExpoPushTokenAsync({ projectId })
   const amount = String(position.raw)
   const registration = await register({ token, mint: position.mint, amount, decimals: position.decimals, limit })
+  if (!registration.enabled || !Number.isFinite(Date.parse(registration.expires))) {
+    throw new Error('The backend did not confirm this alert.')
+  }
   const watch: Watch = { token, mint: position.mint, amount, limit, expires: registration.expires, owner }
   await AsyncStorage.setItem(storageKey, JSON.stringify(watch))
   return watch

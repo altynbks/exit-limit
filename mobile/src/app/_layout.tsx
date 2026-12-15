@@ -1,46 +1,40 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import {
-  createSolanaDevnet,
-  createSolanaMainnet,
-  MobileWalletProvider,
-  type WalletAuthorization,
-} from '@wallet-ui/react-native-kit'
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createSolanaMainnet, MobileWalletProvider, type WalletAuthorization } from '@wallet-ui/react-native-kit'
 import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
-import { NetworkProvider } from '../features/network/network-provider'
-import { c } from '../features/scan/theme'
+import { useEffect } from 'react'
+import { AppState } from 'react-native'
+import { c } from '../components/theme'
 
-const networks = [createSolanaMainnet({ url: 'https://api.mainnet-beta.solana.com' }), createSolanaDevnet()]
-const identity = { name: 'Exit Limit' }
+const cluster = createSolanaMainnet({
+  url: process.env.EXPO_PUBLIC_SOLANA_RPC_URL?.trim() || 'https://api.mainnet-beta.solana.com',
+})
+const identity = { name: 'Exit Limit', uri: 'https://scan-before-you-buy-api.onrender.com' }
 const queryClient = new QueryClient()
-// Keep the scaffold's persisted devnet authorization. Never reuse its token for mainnet.
-let mainnetSession: WalletAuthorization | undefined
-const mainnetCache = {
-  get: async () => mainnetSession,
+// Keep mainnet authorization separate from older builds' persisted devnet session.
+let session: WalletAuthorization | undefined
+const cache = {
+  get: async () => session,
   set: async (auth: WalletAuthorization) => {
-    mainnetSession = auth
+    session = auth
   },
   clear: async () => {
-    mainnetSession = undefined
+    session = undefined
   },
 }
 
 export default function Layout() {
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => focusManager.setFocused(state === 'active'))
+    return () => subscription.remove()
+  }, [])
+
   return (
     <QueryClientProvider client={queryClient}>
-      <NetworkProvider
-        networks={networks}
-        render={({ selectedNetwork }) => (
-          <MobileWalletProvider
-            cluster={selectedNetwork}
-            identity={identity}
-            cache={selectedNetwork.id === 'solana:mainnet' ? mainnetCache : undefined}
-          >
-            <StatusBar style="light" />
-            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }} />
-          </MobileWalletProvider>
-        )}
-      />
+      <MobileWalletProvider cluster={cluster} identity={identity} cache={cache}>
+        <StatusBar style="light" />
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }} />
+      </MobileWalletProvider>
     </QueryClientProvider>
   )
 }

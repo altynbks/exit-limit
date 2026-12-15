@@ -1,0 +1,21 @@
+# Local configuration and signing material
+**/.env*
+!**/.env.example
+**/*.jks
+**/*.keystore
+**/*.p12
+**/*.p8
+**/*.pem
+**/*.key
+
+# Generated dependencies and native build output
+**/node_modules/
+**/.expo/
+/mobile/android/
+/mobile/ios/
+/backend/backend
+
+**/.claude/
+**/.agents/
+mobile/.claude/
+mobile/.agents/

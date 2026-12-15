@@ -7,7 +7,7 @@ import { formatError } from '../../utils/format-error'
 import { useAirdropMutation } from '../account/data-access/use-airdrop-mutation'
 import { useBalanceQuery } from '../account/data-access/use-balance-query'
 import { useNetwork } from '../network/use-network'
-import { s } from '../scan/theme'
+import { s } from '../../components/theme'
 import { useCounterQuery } from './data-access/use-counter-query'
 import { useCounterProgram } from './data-access/use-counter-program'
 

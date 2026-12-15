@@ -22,8 +22,8 @@
     "lint:check": "expo lint",
     "start": "expo start"
   },
-  "displayName": "Expo Kit Anchor example",
-  "description": "A template for building a Solana mobile app with Expo, React Native, Solana Kit, Anchor, and Uniwind.",
+  "displayName": "Exit Limit",
+  "description": "Review Solana SPL exit quotes, compare with CoinGecko, and monitor pool liquidity.",
   "usecase": "Mobile",
   "keywords": [
     "anchor",
@@ -44,7 +44,6 @@
     "@tanstack/react-query": "^5.90.7",
     "@wallet-ui/react-native-kit": "^4.4.1",
     "expo": "~58.0.20",
-    "expo-camera": "~58.0.14",
     "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.13",
     "expo-dev-client": "~58.0.16",

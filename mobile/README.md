@@ -1,26 +1,23 @@
 # Exit Limit for Android
 
-The Positions tab connects a mainnet Mobile Wallet Adapter wallet, reads supported SPL holdings, compares selling 25% and 100% for USDC, and reviews a fresh swap before requesting a signature. The Scanner tab still supports token QR codes and the devnet signing walkthrough below.
+Run the [backend](../backend/README.md) and put its HTTPS origin in `EXPO_PUBLIC_API_BASE_URL` in a local `.env` copied from [.env.example](.env.example). The optional `EXPO_PUBLIC_SOLANA_RPC_URL` is public to APK recipients. CoinGecko and Jupiter keys belong on the server.
 
-For the mainnet walkthrough, use a dedicated wallet with a supported SPL position and SOL for fees. After reviewing a small sale, sign in the wallet and check the transaction and refreshed balance. The independent devnet walkthrough below exercises MWA using test funds.
+Run `npm ci`, then `npm run android` with the Android SDK and a connected Android device. Use an Android development build or standalone APK and a mainnet Mobile Wallet Adapter wallet. For a distributable APK use the [release instructions](../README.md#build-and-install-a-release-apk).
 
-## Run on Android
+## Android push
 
-1. Run the [scan backend](../backend/README.md) or deploy it to a device-reachable HTTPS URL.
-2. In `mobile/`, run `npm ci` and copy `.env.example` to `.env`.
-3. Set `EXPO_PUBLIC_API_BASE_URL` to the backend origin, without `/api/v1`. Use a URL the Seeker can reach, not `localhost`. Only the backend holds the CoinGecko credential.
-4. With the Android SDK and a connected device, run `npm run android` to build and install the Expo development client. Rebuild after native dependency or permission changes.
+Register `com.longtailscanner.app` as an Android app in Firebase. For a local build place its client configuration in `mobile/google-services.json` or set `GOOGLE_SERVICES_JSON` to the file path. For an EAS build set `GOOGLE_SERVICES_JSON` as a file variable in the production environment. Configure the FCM V1 service-account credential in EAS. Use the linked project ID in [app.json](app.json). Rebuild the APK after configuring Firebase. [Expo FCM setup](https://docs.expo.dev/push-notifications/fcm-credentials/)
 
-The backend can serve a cached snapshot for up to 30 seconds, so an immediate re-check may show no change. Higher risk scores mean fewer observed signals, not that a token is safe.
+On the device, allow Android notifications, then enable an alert on a supported position. The Android build checks local permission and asks the backend to verify the saved registration. Test push delivery on the device independently. The backend evaluates only real samples and quotes.
 
-## Android judge walkthrough: Fake Wallet on devnet
+## Device checks
 
-1. Use an Android **development build**, not Expo Go. Install Fake Wallet on a connected test device with `npx solana-mobile@latest device install fakewallet` and launch the app. No Anchor deployment is needed.
-2. Tap **Connect** in the scanner and approve in Fake Wallet. Scan JUP or BONK. Open **Quick Buy / Test Swap**; each new sheet starts on **devnet** at **0.01 SOL**. If the account is unfunded, tap **Get devnet SOL** and fund the connected address with more than the selected amount (enough for fees as well).
-3. Tap **Sign devnet test**, approve signing in Fake Wallet, then select **Send transaction to cluster**, not **Simulate submitted**. The System Program transfers the selected test amount back to the signer; the SPL Memo records the scanned mint and score. This is not a token purchase.
-4. Tap **View on Solana Explorer**. Verify the devnet cluster, signature, self-transfer amount and memo. The app shows _Confirmed on-chain_ only when RPC confirms success. If confirmation is unavailable, check Explorer before retrying.
-5. To test rejection, decline the wallet request. To test insufficient funds, use an empty devnet account. Neither case should show a successful receipt. Use **Disconnect** to clear the current network's authorization.
+Use a dedicated mainnet wallet with a standard SPL position held in its Associated Token Account and enough SOL for fees and any USDC-account rent. Confirm connect and disconnect, balance refresh, a genuine pair of exit quotes, a fresh review and wallet decline. To exercise a real sale, explicitly approve a small reviewed sale in the wallet and verify the signature in Solana Explorer. An empty wallet should show funding steps and a working refresh button.
 
-**Mainnet is optional and spends real SOL.** Do not fund Fake Wallet on mainnet. With a real MWA wallet, explicitly select `mainnet-beta`, connect, and request a Jupiter quote for a non-SOL mint. Review input, estimated output and minimum output (0.5% slippage) before approving. Quotes expire after 30 seconds. There is no fallback from devnet to mainnet.
+Offline checks on Node.js 24+:
 
-Run the offline checks with `node --test tests/*.test.ts` on Node 24+, and `npx tsc --noEmit`.
+```sh
+node --test tests/*.test.ts
+npx tsc --noEmit
+npm run lint:check
+```

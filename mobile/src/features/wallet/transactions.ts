@@ -1,70 +1,15 @@
 import {
-  AccountRole,
   address,
-  appendTransactionMessageInstructions,
-  compileTransaction,
-  createTransactionMessage,
   getBase64Encoder,
   getCompiledTransactionMessageDecoder,
-  getStructEncoder,
   getTransactionDecoder,
-  getU32Encoder,
-  getU64Encoder,
-  getUtf8Encoder,
-  pipe,
-  setTransactionMessageFeePayer,
-  setTransactionMessageLifetimeUsingBlockhash,
   type Address,
-  type BlockhashLifetimeConstraint,
 } from '@solana/kit'
+import { apiUrl } from '../../utils/api.ts'
 
-export const amounts = [1_000_000, 5_000_000, 10_000_000] as const
-export type Amount = (typeof amounts)[number]
-export const sol = (amount: Amount) => `${amount / 1e9} SOL`
-export const WSOL = 'So11111111111111111111111111111111111111112'
 export const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
-const JUPITER = 'https://api.jup.ag/swap/v1'
 const jupiterProgram = address('JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4')
-const system = address('11111111111111111111111111111111')
-const memo = address('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr')
-const transfer = getStructEncoder([
-  ['instruction', getU32Encoder()],
-  ['lamports', getU64Encoder()],
-])
-
-export function devnetTest(
-  payer: Address,
-  amount: Amount,
-  mint: Address,
-  score: number,
-  lifetime: BlockhashLifetimeConstraint,
-) {
-  return compileTransaction(
-    pipe(
-      createTransactionMessage({ version: 'legacy' }),
-      (msg) => setTransactionMessageFeePayer(payer, msg),
-      (msg) => setTransactionMessageLifetimeUsingBlockhash(lifetime, msg),
-      (msg) =>
-        appendTransactionMessageInstructions(
-          [
-            {
-              programAddress: system,
-              accounts: [
-                { address: payer, role: AccountRole.WRITABLE_SIGNER },
-                { address: payer, role: AccountRole.WRITABLE },
-              ],
-              data: transfer.encode({ instruction: 2, lamports: BigInt(amount) }),
-            },
-            {
-              programAddress: memo,
-              data: getUtf8Encoder().encode(`Verified via CoinGecko LongTail Scanner: ${mint} Score ${score}`),
-            },
-          ],
-          msg,
-        ),
-    ),
-  )
-}
+export const slippageBps = 50
 
 type Quote = {
   inputMint: string
@@ -76,34 +21,32 @@ type Quote = {
   swapMode: string
   routePlan: unknown[]
 }
-export type Offer = { quote: Quote; expires: number; decimals: number }
+export type Offer = { quote: Quote; wire: string; until: string; proof: string; expires: number }
 
-export function checkQuote(q: Quote, mint: Address, amount: Amount) {
-  return checkRoute(q, WSOL, mint, String(amount))
-}
-
-function checkRoute(q: Quote, input: string, output: string, amount: string) {
+function checkQuote(q: Quote, mint: Address, raw: bigint) {
   if (
-    q?.inputMint !== input ||
-    q.outputMint !== output ||
-    q.inAmount !== amount ||
+    q?.inputMint !== mint ||
+    q.outputMint !== USDC ||
+    q.inAmount !== String(raw) ||
     q.swapMode !== 'ExactIn' ||
-    q.slippageBps !== 50 ||
+    q.slippageBps !== slippageBps ||
     !Array.isArray(q.routePlan) ||
     !q.routePlan.length ||
     ![q.outAmount, q.otherAmountThreshold].every((v) => typeof v === 'string' && /^[1-9]\d{0,19}$/.test(v)) ||
     BigInt(q.otherAmountThreshold) > BigInt(q.outAmount) ||
     BigInt(q.otherAmountThreshold) < (BigInt(q.outAmount) * 9950n) / 10000n
-  )
+  ) {
     throw new Error('Jupiter did not return a matching 0.5% slippage quote. Request a new quote.')
+  }
   return q
 }
 
 async function request(path: string, body?: object) {
+  const url = apiUrl(`exit/${path}`)
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 15000)
+  const timer = setTimeout(() => controller.abort(), 15_000)
   try {
-    const res = await fetch(`${JUPITER}/${path}`, {
+    const res = await fetch(url, {
       signal: controller.signal,
       ...(body && {
         method: 'POST',
@@ -111,54 +54,54 @@ async function request(path: string, body?: object) {
         body: JSON.stringify(body),
       }),
     })
-    if (!res.ok)
-      throw new Error(
-        `Jupiter could not ${body ? 'build the swap' : 'quote this route'} (HTTP ${res.status}). Try again later.`,
-      )
-    return await res.json()
+    const data = await res.json().catch(() => null)
+    if (!res.ok) {
+      if (res.status === 404 && data === null) {
+        throw new Error('The server does not support exit quotes yet. Update the Exit Limit backend.')
+      }
+      throw new Error(typeof data?.error === 'string' ? data.error : 'The exit quote service is unavailable.')
+    }
+    return data
   } finally {
     clearTimeout(timer)
   }
 }
 
-export async function getQuote(mint: Address, amount: Amount) {
-  if (mint === WSOL) throw new Error('Choose a token other than wrapped SOL for a SOL swap.')
-  return checkQuote(
-    await request(`quote?inputMint=${WSOL}&outputMint=${mint}&amount=${amount}&slippageBps=50&swapMode=ExactIn`),
-    mint,
-    amount,
-  )
-}
-
-export async function buildSwap(offer: Offer, payer: Address, mint: Address, amount: Amount) {
-  return buildRoute(offer, payer, WSOL, mint, String(amount))
-}
-
 export async function getExitQuote(mint: Address, amount: bigint): Promise<Offer> {
   if (amount <= 0n || mint === USDC) throw new Error('Choose a nonzero token position.')
-  const expires = Date.now() + 30000
-  const quote = await request(
-    `quote?inputMint=${mint}&outputMint=${USDC}&amount=${amount}&slippageBps=50&swapMode=ExactIn`,
-  )
-  return { quote: checkRoute(quote, mint, USDC, String(amount)), expires, decimals: 6 }
+  const localExpiry = Date.now() + 30_000
+  const data = await request(`quote?mint=${mint}&amount=${amount}`)
+  if (
+    typeof data?.quote !== 'string' ||
+    typeof data.until !== 'string' ||
+    !/^\d{10}$/.test(data.until) ||
+    typeof data.proof !== 'string' ||
+    !/^[A-Za-z0-9_-]{43}$/.test(data.proof)
+  ) {
+    throw new Error('The exit service returned an incomplete quote.')
+  }
+  const { quote: wire, until, proof } = data
+  const expires = Math.min(localExpiry, Number(until) * 1000)
+  if (Date.now() >= expires) throw new Error('Quote expired. Request a new quote.')
+  return { quote: checkQuote(JSON.parse(wire), mint, amount), wire, until, proof, expires }
 }
 
-export function buildExit(offer: Offer, payer: Address, mint: Address, amount: bigint) {
-  return buildRoute(offer, payer, mint, USDC, String(amount))
-}
-
-async function buildRoute(offer: Offer, payer: Address, input: string, output: string, amount: string) {
-  if (Date.now() >= offer.expires) throw new Error('Quote expired. Request a new quote.')
-  const quote = checkRoute(offer.quote, input, output, amount)
+export async function buildExit(offer: Offer, payer: Address, mint: Address, raw: bigint) {
+  if (Date.now() >= offer.expires) throw new Error('Quote expired. Prepare a new sale.')
+  checkQuote(offer.quote, mint, raw)
   const body = await request('swap', {
-    quoteResponse: quote,
+    quoteResponse: offer.wire,
     userPublicKey: payer,
-    wrapAndUnwrapSol: true,
-    dynamicComputeUnitLimit: true,
-    prioritizationFeeLamports: { priorityLevelWithMaxLamports: { priorityLevel: 'medium', maxLamports: 10000 } },
+    until: offer.until,
+    proof: offer.proof,
   })
-  if (typeof body?.swapTransaction !== 'string' || body.simulationError)
+  // Jupiter can return an unsigned transaction alongside a simulationError.
+  // Never discard that transaction before our own payer-aware RPC preflight:
+  // it checks the actual wallet balance and validates the exact token deltas.
+  // The wallet is only opened after that local preflight succeeds.
+  if (typeof body?.swapTransaction !== 'string') {
     throw new Error('Jupiter could not build this swap. Request a new quote.')
+  }
   const tx = getTransactionDecoder().decode(getBase64Encoder().encode(body.swapTransaction))
   const message = getCompiledTransactionMessageDecoder().decode(tx.messageBytes)
   if (

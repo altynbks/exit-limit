@@ -6,9 +6,12 @@
     "name": "Exit Limit",
     "slug": "scan-before-you-buy",
     "android": {
-      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.CAMERA"
+      ],
       "package": "com.longtailscanner.app",
-      "versionCode": 1
+      "versionCode": 14
     },
     "plugins": [
       [
@@ -19,17 +22,22 @@
         }
       ],
       "expo-router",
-      "expo-notifications",
-      [
-        "expo-camera",
-        {
-          "cameraPermission": "Allow Exit Limit to scan token QR codes.",
-          "recordAudioAndroid": false,
-          "barcodeScannerEnabled": true
-        }
-      ]
+      "expo-notifications"
     ],
-    "platforms": ["android", "ios"],
-    "version": "1.0.0"
+    "platforms": [
+      "android"
+    ],
+    "version": "1.0.0",
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "be5fec33-7c4b-4c91-8387-48168660a0b6"
+      }
+    },
+    "owner": "altynbekks-team"
   }
 }

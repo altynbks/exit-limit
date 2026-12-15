@@ -11,8 +11,8 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native'
-import { s } from '../features/scan/theme'
 import { ellipsify } from '../utils/ellipsify'
+import { s } from './theme'
 
 export function feedback(kind: 'press' | 'confirm' = 'press') {
   const request =
@@ -30,16 +30,20 @@ export function Action({
   label,
   onPress,
   disabled,
+  quiet,
   primary,
   selected,
+  expanded,
   style,
   role = 'button',
 }: {
   label: string
   onPress: () => void
   disabled?: boolean
+  quiet?: boolean
   primary?: boolean
   selected?: boolean
+  expanded?: boolean
   style?: StyleProp<ViewStyle>
   role?: 'button' | 'link'
 }) {
@@ -47,7 +51,7 @@ export function Action({
   return (
     <Pressable
       accessibilityRole={role}
-      accessibilityState={{ disabled: !!disabled, selected }}
+      accessibilityState={{ disabled: !!disabled, selected, expanded }}
       disabled={disabled}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
@@ -56,8 +60,9 @@ export function Action({
         onPress()
       }}
       style={({ pressed }) => [
-        style,
         s.button,
+        (quiet || role === 'link') && s.quiet,
+        style,
         primary && s.primary,
         selected && s.selected,
         focused && s.focus,
@@ -67,7 +72,7 @@ export function Action({
       ]}
     >
       <Text
-        style={[s.buttonText, s.digits, selected && s.positive, primary && s.primaryText, disabled && s.disabledText]}
+        style={[s.buttonText, s.digits, selected && s.accent, primary && s.primaryText, disabled && s.disabledText]}
       >
         {label}
       </Text>
@@ -94,7 +99,8 @@ export function CopyAddress({ value, label }: { value: string; label: string }) 
       onPress={copy}
       style={({ pressed }) => [s.touch, styles.copy, pressed && s.pressed]}
     >
-      <Text style={[s.text, s.mono, styles.key]} numberOfLines={1}>
+      <Text style={[s.text, s.mono, styles.key]}>
+        {label === 'Token mint' ? 'Mint ' : ''}
         {ellipsify(value, 4, '...')}
       </Text>
       <Text style={[s.meta, statusText === 'Copied' && s.positive]}>{statusText}</Text>
@@ -112,7 +118,7 @@ export function Attribution() {
         void Linking.openURL('https://www.coingecko.com/').catch(() => {})
       }}
     >
-      <Text style={s.badge}>Market &amp; onchain data provided by CoinGecko</Text>
+      <Text style={s.badge}>Data provided by CoinGecko</Text>
     </Pressable>
   )
 }
@@ -120,7 +126,7 @@ export function Attribution() {
 const styles = StyleSheet.create({
   copy: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    maxWidth: '100%',
     alignItems: 'center',
     gap: 8,
     paddingVertical: 4,
